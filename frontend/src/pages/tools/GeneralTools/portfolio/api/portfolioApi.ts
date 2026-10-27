@@ -1,4 +1,5 @@
-import { authRequest } from '@/pages/auth/authApi';
+import { authRequest, authedFetch } from '@/pages/auth/authApi';
+import { API_BASE } from '@/services/apiBase';
 import { bytesToDataUrl } from '../model';
 import type { MockBatch, MockSubject, MockUniversity } from '../types';
 import type { AdminPortfolioTemplate, TemplateStatus } from '../admin/usePortfolioAdminStore';
@@ -50,6 +51,9 @@ interface ApiTemplate {
   pdfName: string;
   pdfBytesLength: number;
   pdfDataUrl?: string | null;
+  docxName?: string;
+  docxBytesLength?: number;
+  docxDataUrl?: string | null;
   fields: TemplateFieldDefinition[];
   createdAt: number;
   updatedAt: number;
@@ -65,6 +69,8 @@ export interface TemplatePayload {
   status: TemplateStatus;
   pdfName: string;
   pdfBytes: Uint8Array | null;
+  docxName?: string;
+  docxBytes?: Uint8Array | null;
   fields: TemplateFieldDefinition[];
 }
 
@@ -94,6 +100,8 @@ function mapTemplate(t: ApiTemplate): AdminPortfolioTemplate {
         : t.pdfBytesLength > 0
         ? new Uint8Array(0)
         : null,
+    docxName: t.docxName ?? '',
+    docxBytes: t.docxDataUrl ? dataUrlToBytes(t.docxDataUrl) : t.docxBytesLength ? new Uint8Array(0) : null,
     fields: t.fields ?? [],
     createdAt: t.createdAt,
   };
@@ -111,8 +119,20 @@ function toApiBody(payload: TemplatePayload) {
     pdfName: payload.pdfName,
     pdfDataUrl:
       payload.pdfBytes && payload.pdfBytes.length > 0 ? bytesToDataUrl(payload.pdfBytes) : null,
+    ...(payload.docxName !== undefined ? { docxName: payload.docxName } : {}),
     fields: payload.fields,
   };
+}
+
+async function uploadTemplateDocx(id: string, name: string, bytes: Uint8Array): Promise<void> {
+  const form = new FormData();
+  form.append('file', new Blob([bytes as unknown as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }), name);
+  const response = await authedFetch(`${API_BASE}/api/admin/portfolio/templates/${encodeURIComponent(id)}/docx`, { method: 'POST', body: form });
+  if (!response.ok) {
+    let message = 'تعذر حفظ مستند Word';
+    try { message = (await response.json()).error || message; } catch { /* non-JSON server response */ }
+    throw new Error(message);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -182,7 +202,13 @@ export async function createPortfolioTemplate(
     method: 'POST',
     body: JSON.stringify(toApiBody(payload)),
   });
-  return mapTemplate(data.template);
+  const created = mapTemplate(data.template);
+  if (payload.docxBytes?.length) {
+    await uploadTemplateDocx(created.id, payload.docxName || 'template.docx', payload.docxBytes);
+    created.docxName = payload.docxName || 'template.docx';
+    created.docxBytes = payload.docxBytes;
+  }
+  return created;
 }
 
 export async function updatePortfolioTemplate(
@@ -202,13 +228,34 @@ export async function updatePortfolioTemplate(
     body.pdfDataUrl =
       payload.pdfBytes && payload.pdfBytes.length > 0 ? bytesToDataUrl(payload.pdfBytes) : null;
   }
+  if (payload.docxName !== undefined) body.docxName = payload.docxName;
   if (payload.fields !== undefined) body.fields = payload.fields;
 
   const data = await authRequest<{ template: ApiTemplate }>(
     `/api/admin/portfolio/templates/${encodeURIComponent(id)}`,
     { method: 'PATCH', body: JSON.stringify(body) },
   );
-  return mapTemplate(data.template);
+  const updated = mapTemplate(data.template);
+  if (payload.docxBytes?.length) {
+    await uploadTemplateDocx(id, payload.docxName || updated.docxName || 'template.docx', payload.docxBytes);
+    updated.docxName = payload.docxName || 'template.docx';
+    updated.docxBytes = payload.docxBytes;
+  }
+  return updated;
+}
+
+export async function exportPortfolioDocx(templateId: string, values: Record<string, string>, format: 'docx' | 'pdf'): Promise<Blob> {
+  const response = await authedFetch(`${API_BASE}/api/portfolio/template/${encodeURIComponent(templateId)}/export?format=${format}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ values }),
+  });
+  if (!response.ok) {
+    let message = 'تعذر إنشاء المستند';
+    try { message = (await response.json()).error || message; } catch { /* binary error body */ }
+    throw new Error(message);
+  }
+  return response.blob();
 }
 
 export async function setPortfolioTemplateStatus(

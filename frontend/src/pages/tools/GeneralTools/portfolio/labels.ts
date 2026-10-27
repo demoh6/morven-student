@@ -16,7 +16,6 @@ export const portfolioLabels = {
       continue: 'متابعة',
       back: 'رجوع',
       batchesMeta: (n: number) => `${n} دفعات`,
-      established: (year: number) => `تأسست ${year}`,
     },
     batch: {
       title: 'اختر دفعتك',

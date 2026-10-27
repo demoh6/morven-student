@@ -14,6 +14,8 @@ import {
   listCourses,
   getCatalog,
   getPublishedTemplate,
+  generatePublishedDocxForStudent,
+  storeTemplateDocx,
   adminListUniversities,
   createUniversity,
   updateUniversity,
@@ -36,8 +38,11 @@ import {
 } from "../services/portfolio.service";
 import { authenticate } from "../middleware/auth";
 import { requireMainAdmin } from "../middleware/requireRole";
+import { ConversionService } from "../services/conversion.service";
+import multer from "multer";
 
 const router = Router();
+const docxUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
 
 function handlePortfolioError(err: unknown, res: Response): void {
   if (err instanceof PortfolioError) {
@@ -95,6 +100,36 @@ router.get(
     }
   },
 );
+
+router.post("/api/portfolio/template/:id/export", authenticate, async (req: Request<{ id: string }>, res: Response) => {
+  try {
+    if (!req.user) { res.status(401).json({ error: "غير مصرح" }); return; }
+    const values = req.body?.values;
+    if (!values || typeof values !== "object" || Array.isArray(values) || Object.values(values).some((v) => typeof v !== "string")) {
+      res.status(400).json({ error: "بيانات الحقول غير صالحة" }); return;
+    }
+    const format = req.query.format === "pdf" ? "pdf" : "docx";
+    const output = await generatePublishedDocxForStudent(req.params.id, values as Record<string, string>);
+    const bytes = format === "pdf" ? await ConversionService.convertDocxBufferToPdf(output.bytes) : Buffer.from(output.bytes);
+    const filename = output.name.replace(/\.docx$/i, format === "pdf" ? ".pdf" : ".docx");
+    res.setHeader("Content-Type", format === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    res.setHeader("Content-Disposition", `attachment; filename="${encodeURIComponent(filename)}"`);
+    res.send(bytes);
+  } catch (err) {
+    handlePortfolioError(err, res);
+  }
+});
+
+router.post("/api/admin/portfolio/templates/:id/docx", authenticate, requireMainAdmin(), docxUpload.single("file"), async (req: Request<{ id: string }>, res: Response) => {
+  try {
+    if (!req.user) { res.status(401).json({ error: "غير مصرح" }); return; }
+    if (!req.file || !/\.docx$/i.test(req.file.originalname)) { res.status(400).json({ error: "يرجى رفع ملف DOCX صالح" }); return; }
+    const template = await storeTemplateDocx(req.params.id, req.file.originalname, req.file.buffer);
+    res.json({ template });
+  } catch (err) {
+    handlePortfolioError(err, res);
+  }
+});
 
 router.get(
   "/api/portfolio/universities/:universityId/courses",

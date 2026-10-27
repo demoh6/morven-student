@@ -1,19 +1,20 @@
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import prisma from "../lib/prisma";
+import JSZip from "jszip";
+import { generateDocx, DocxTemplateError } from "./portfolio-docx.service";
 
 // ---------------------------------------------------------------------------
 // Portfolio Builder service.
 //
 // Serves two audiences:
-//  - Students (any authenticated user): read the university/cohort/course
-//    catalog and the published PDF template for a given course.
+//  - Students (any authenticated user): read the catalog and published
+//    templates, and request generated DOCX/PDF documents.
 //  - Admins (main ADMIN only, enforced by the route): CRUD over the catalog
-//    and the PDF templates.
+//    and templates.
 //
-// The uploaded PDF is the source of truth. Its bytes are stored in PostgreSQL
-// (same approach as StoredImage) and exchanged with the client as a base64
-// data URL so the existing client-side PDF pipeline is unchanged.
+// New templates keep original DOCX bytes in PostgreSQL. Existing PDF bytes and
+// field mappings remain available for backward compatibility.
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
@@ -61,15 +62,18 @@ const templateFieldSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1, "عنوان الحقل مطلوب").max(200),
   type: z.enum(["TEXT", "TEXTAREA", "IMAGE"]),
-  page: z.number().int().positive(),
-  x: z.number(),
-  y: z.number(),
-  width: z.number(),
-  height: z.number(),
+  page: z.number().int().positive().optional(),
+  x: z.number().optional(),
+  y: z.number().optional(),
+  width: z.number().optional(),
+  height: z.number().optional(),
   defaultValue: z.string().default(""),
   required: z.boolean().default(false),
   originalText: z.string().optional(),
   fontSize: z.number().optional(),
+  placeholder: z.string().max(500).optional(),
+  docxLocation: z.object({ part: z.string().max(200), paragraph: z.number().int().nonnegative(), start: z.number().int().nonnegative(), end: z.number().int().positive() }).optional(),
+  docxImageLocation: z.object({ part: z.string().max(200), relationshipId: z.string().min(1).max(200) }).optional(),
 });
 
 export const templateSchema = z.object({
@@ -82,6 +86,8 @@ export const templateSchema = z.object({
   status: z.enum(["draft", "published"]).default("draft"),
   pdfName: z.string().max(300, "اسم الملف طويل جداً").default(""),
   pdfDataUrl: z.string().optional().nullable(),
+  docxName: z.string().max(300).optional().default(""),
+  docxDataUrl: z.string().optional().nullable(),
   fields: z.array(templateFieldSchema).default([]),
 });
 
@@ -109,6 +115,19 @@ function parsePdfDataUrl(dataUrl: string): Uint8Array<ArrayBuffer> | null {
 function toPdfDataUrl(bytes: Uint8Array | null | undefined): string | null {
   if (!bytes || bytes.length === 0) return null;
   return `data:application/pdf;base64,${Buffer.from(bytes).toString("base64")}`;
+}
+
+function parseDocxDataUrl(dataUrl: string): Uint8Array<ArrayBuffer> | null {
+  const match = /^data:application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document;base64,(.+)$/s.exec(dataUrl);
+  if (!match) return null;
+  const buf = Buffer.from(match[1], "base64");
+  const bytes = new Uint8Array(new ArrayBuffer(buf.length));
+  bytes.set(buf);
+  return bytes;
+}
+
+function toDocxDataUrl(bytes: Uint8Array | null | undefined): string | null {
+  return bytes?.length ? `data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,${Buffer.from(bytes).toString("base64")}` : null;
 }
 
 function isUniqueConstraintError(err: unknown): boolean {
@@ -171,6 +190,9 @@ function sanitizeTemplate(t: TemplateRow, opts: { includePdf: boolean }) {
     pdfName: t.pdfName,
     pdfBytesLength: t.pdfBytes ? t.pdfBytes.length : 0,
     ...(opts.includePdf ? { pdfDataUrl: toPdfDataUrl(t.pdfBytes) } : {}),
+    docxName: t.docxName ?? "",
+    docxBytesLength: t.docxBytes ? t.docxBytes.length : 0,
+    ...(opts.includePdf ? { docxDataUrl: toDocxDataUrl(t.docxBytes) } : {}),
     fields: (t.fields as unknown[]) ?? [],
     createdAt: t.createdAt.getTime(),
     updatedAt: t.updatedAt.getTime(),
@@ -234,6 +256,19 @@ export async function getPublishedTemplate(universityId: string, cohortId: strin
   });
   if (!template) return null;
   return sanitizeTemplate(template, { includePdf: true });
+}
+
+export async function generatePublishedDocxForStudent(templateId: string, values: Record<string, string>) {
+  const template = await prisma.portfolioTemplate.findFirst({ where: { id: templateId, status: "published" } });
+  if (!template) throw new PortfolioError("القالب غير موجود أو غير منشور", 404);
+  if (!template.docxBytes?.length) throw new PortfolioError("هذا القالب لا يحتوي على مستند Word أصلي", 409, "DOCX_TEMPLATE_MISSING");
+  const fields = (template.fields as z.infer<typeof templateFieldSchema>[]) ?? [];
+  try {
+    return { name: template.docxName || `${template.name}.docx`, bytes: await generateDocx(template.docxBytes, fields, values) };
+  } catch (err) {
+    if (err instanceof DocxTemplateError) throw new PortfolioError(err.message, 422, err.code);
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -511,6 +546,8 @@ export async function getTemplateDetails(templateId: string) {
 export async function createTemplate(input: z.infer<typeof templateSchema>) {
   await assertRelations(input.universityId, input.cohortId, input.courseId);
   const pdfBytes = input.pdfDataUrl ? parsePdfDataUrl(input.pdfDataUrl) : null;
+  const docxBytes = input.docxDataUrl ? parseDocxDataUrl(input.docxDataUrl) : null;
+  if (input.docxDataUrl && !docxBytes) throw new PortfolioError("ملف DOCX غير صالح", 400);
 
   const template = await prisma.portfolioTemplate.create({
     data: {
@@ -523,6 +560,8 @@ export async function createTemplate(input: z.infer<typeof templateSchema>) {
       status: input.status,
       pdfName: input.pdfName ?? "",
       pdfBytes,
+      docxName: input.docxName ?? "",
+      docxBytes,
       fields: input.fields as unknown as Prisma.InputJsonValue,
     },
   });
@@ -542,6 +581,10 @@ export async function updateTemplate(templateId: string, input: z.infer<typeof u
         ? parsePdfDataUrl(input.pdfDataUrl)
         : null
       : undefined;
+  const docxBytes = input.docxDataUrl !== undefined
+    ? input.docxDataUrl ? parseDocxDataUrl(input.docxDataUrl) : null
+    : undefined;
+  if (input.docxDataUrl && !docxBytes) throw new PortfolioError("ملف DOCX غير صالح", 400);
 
   const template = await prisma.portfolioTemplate.update({
     where: { id: templateId },
@@ -555,12 +598,25 @@ export async function updateTemplate(templateId: string, input: z.infer<typeof u
       ...(input.status !== undefined ? { status: input.status } : {}),
       ...(input.pdfName !== undefined ? { pdfName: input.pdfName } : {}),
       ...(pdfBytes !== undefined ? { pdfBytes } : {}),
+      ...(input.docxName !== undefined ? { docxName: input.docxName } : {}),
+      ...(docxBytes !== undefined ? { docxBytes } : {}),
       ...(input.fields !== undefined
         ? { fields: input.fields as unknown as Prisma.InputJsonValue }
         : {}),
     },
   });
   return sanitizeTemplate(template, { includePdf: false });
+}
+
+export async function storeTemplateDocx(templateId: string, fileName: string, bytes: Uint8Array) {
+  const template = await getTemplateOrThrow(templateId);
+  if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new PortfolioError("ملف DOCX غير صالح", 400);
+  const zip = await JSZip.loadAsync(bytes);
+  if (!zip.file("word/document.xml") || !zip.file("[Content_Types].xml")) throw new PortfolioError("مستند Word غير مكتمل", 400);
+  const source = new Uint8Array(new ArrayBuffer(bytes.length));
+  source.set(bytes);
+  const updated = await prisma.portfolioTemplate.update({ where: { id: template.id }, data: { docxName: fileName.slice(0, 300), docxBytes: source } });
+  return sanitizeTemplate(updated, { includePdf: false });
 }
 
 export async function setTemplateStatus(templateId: string, status: "draft" | "published") {

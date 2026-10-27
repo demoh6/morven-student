@@ -110,20 +110,19 @@ describe('PortfolioAdminPage template manager', () => {
     expect(screen.getByText('منشور')).toBeInTheDocument();
   });
 
-  it('opens the PDF template editor from a row', async () => {
+  it('opens the DOCX template editor from a row', async () => {
     render(<PortfolioAdminPage />);
     await waitFor(() => expect(screen.getByText('الهندسة المدنية — مشروع التخرج')).toBeInTheDocument());
     fireEvent.click(screen.getAllByRole('button', { name: /تعديل/ })[0]);
 
-    // The real PDF editor: metadata header + upload-first workflow (no PDF yet).
+    // The DOCX-native editor presents the original Word upload first.
     expect(screen.getByText('اسم القالب')).toBeInTheDocument();
-    expect(screen.getByText('ارفع الملف الأصلي (PDF)')).toBeInTheDocument();
-    expect(screen.getByText('بدون ملف')).toBeInTheDocument();
-    expect(screen.getByText('4 حقول')).toBeInTheDocument();
+    expect(screen.getByText('مستند Word الأصلي')).toBeInTheDocument();
+    expect(screen.getByText('رفع DOCX')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'حفظ القالب' })).toBeInTheDocument();
   });
 
-  it('creates a new template through the wizard and reaches the PDF editor', async () => {
+  it('creates a new template through the wizard and reaches the DOCX editor', async () => {
     render(<PortfolioAdminPage />);
     await waitFor(() => expect(screen.getByText('الهندسة المدنية — مشروع التخرج')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'إنشاء قالب جديد' }));
@@ -143,9 +142,8 @@ describe('PortfolioAdminPage template manager', () => {
     fireEvent.click(screen.getByRole('button', { name: /الصيدلة/ }));
     fireEvent.click(screen.getByRole('button', { name: /الانتقال إلى المستند الأصلي/ }));
 
-    // The PDF editor is shown with the upload-first workflow.
-    expect(screen.getByText('ارفع الملف الأصلي (PDF)')).toBeInTheDocument();
-    expect(screen.getByText('0 حقول')).toBeInTheDocument();
+    // The DOCX editor is shown with the upload-first workflow.
+    expect(screen.getByText('مستند Word الأصلي')).toBeInTheDocument();
 
     // Save returns to the dashboard and lists the new template.
     fireEvent.click(screen.getByRole('button', { name: 'حفظ القالب' }));

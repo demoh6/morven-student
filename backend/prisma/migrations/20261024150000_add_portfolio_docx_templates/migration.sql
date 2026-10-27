@@ -1,0 +1,1 @@
+ALTER TABLE "portfolio_templates" ADD COLUMN "docx_name" TEXT, ADD COLUMN "docx_bytes" BYTEA;

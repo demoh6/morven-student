@@ -38,6 +38,7 @@ import SelectionGrid, { type SelectionOption } from './steps/SelectionGrid';
 import PortfolioEditor, { type EditorSummary } from './editor/PortfolioEditor';
 import PortfolioPreview from './preview/PortfolioPreview';
 import PdfPortfolioPreview from './preview/PdfPortfolioPreview';
+import DocxPortfolioPreview from './preview/DocxPortfolioPreview';
 import ExportArea from './export/ExportArea';
 
 type FlowStep = 'university' | 'batch' | 'subject' | 'editor' | 'export';
@@ -49,8 +50,12 @@ const stepMeta: { id: Exclude<FlowStep, 'export'>; label: string; icon: typeof B
   { id: 'editor', label: 'التحرير', icon: PenLine },
 ];
 
-export default function PortfolioBuilder() {
-  const [entered, setEntered] = useState(false);
+interface PortfolioBuilderProps {
+  entered: boolean;
+  onEnteredChange: (entered: boolean) => void;
+}
+
+export default function PortfolioBuilder({ entered, onEnteredChange }: PortfolioBuilderProps) {
   const [step, setStep] = useState<FlowStep>('university');
   const [universityId, setUniversityId] = useState<string | null>(null);
   const [batchId, setBatchId] = useState<string | null>(null);
@@ -92,7 +97,7 @@ export default function PortfolioBuilder() {
     kind: selectedSubject?.portfolioKind ?? '',
   };
 
-  const enterFlow = () => setEntered(true);
+  const enterFlow = () => onEnteredChange(true);
 
   const selectSubject = async (id: string) => {
     const subject = getSubjectById(id);
@@ -176,7 +181,6 @@ export default function PortfolioBuilder() {
             title: u.name,
             subtitle: u.city,
             badge: `${getBatchesForUniversity(u.id).length} دفعات`,
-            meta: l.steps.university.established(u.established),
             initials: u.shortCode,
             accent: u.color,
           }))}
@@ -188,7 +192,7 @@ export default function PortfolioBuilder() {
           onSelect={setUniversityId}
           onContinue={handleContinue}
           continueDisabled={continueDisabled()}
-          onBack={() => setEntered(false)}
+          onBack={() => onEnteredChange(false)}
           backLabel={l.steps.university.back}
           continueLabel={l.steps.university.continue}
         />
@@ -290,7 +294,9 @@ export default function PortfolioBuilder() {
                 </div>
               </div>
               <div className="bg-gray-100 dark:bg-gray-900 p-4 overflow-auto" style={{ maxHeight: '82vh' }}>
-                {adminTemplate && adminTemplate.pdfBytes ? (
+                {adminTemplate?.docxBytes?.length && adminTemplate.id ? (
+                  <DocxPortfolioPreview templateId={adminTemplate.id} values={studentValues} />
+                ) : adminTemplate && adminTemplate.pdfBytes ? (
                   <PdfPortfolioPreview
                     pdfBytes={adminTemplate.pdfBytes}
                     fields={adminTemplate.fields}
@@ -317,7 +323,7 @@ export default function PortfolioBuilder() {
       </div>
     );
   } else {
-    content = <ExportArea fields={fields} summary={summary} onBackToEditor={() => setStep('editor')} onRestart={handleRestart} />;
+    content = <ExportArea fields={fields} summary={summary} onBackToEditor={() => setStep('editor')} onRestart={handleRestart} templateId={adminTemplate?.id} values={studentValues} docxAvailable={Boolean(adminTemplate?.docxBytes?.length)} />;
   }
 
   return (

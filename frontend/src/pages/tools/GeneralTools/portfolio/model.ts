@@ -33,6 +33,12 @@ export interface TemplateFieldDefinition extends PdfRect {
   originalText?: string;
   /** Optional maximum font size hint for the generated document. */
   fontSize?: number;
+  /** Exact placeholder token in the DOCX package, for DOCX-native templates. */
+  placeholder?: string;
+  /** Stable Word package location captured when the admin selects document text. */
+  docxLocation?: { part: string; paragraph: number; start: number; end: number };
+  /** Stable relationship reference for an embedded DOCX image. */
+  docxImageLocation?: { part: string; relationshipId: string };
 }
 
 export type TemplateStatus = 'published' | 'draft';

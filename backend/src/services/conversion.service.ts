@@ -1,6 +1,8 @@
 import { execFile } from "child_process";
 import path from "path";
 import fs from "fs-extra";
+import os from "os";
+import { pathToFileURL } from "url";
 
 const LIBREOFFICE_PATH =
   process.env.LIBREOFFICE_PATH ||
@@ -10,6 +12,26 @@ const LIBREOFFICE_PATH =
 const OUTPUT_DIR = path.resolve(__dirname, "..", "output");
 
 export class ConversionService {
+  static async convertDocxBufferToPdf(bytes: Uint8Array): Promise<Buffer> {
+    const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "morven-portfolio-docx-"));
+    const inputPath = path.join(workDir, "source.docx");
+    const outputPath = path.join(workDir, "source.pdf");
+    try {
+      await fs.writeFile(inputPath, bytes);
+      await new Promise<void>((resolve, reject) => {
+        execFile(
+          LIBREOFFICE_PATH,
+          ["--headless", `-env:UserInstallation=${pathToFileURL(path.join(workDir, "lo-profile")).toString()}`, "--convert-to", "pdf", "--outdir", workDir, inputPath],
+          { timeout: 60000, maxBuffer: 10 * 1024 * 1024 },
+          (error, _stdout, stderr) => error ? reject(new Error(`LibreOffice conversion failed: ${error.message}${stderr ? "\n" + stderr : ""}`)) : resolve(),
+        );
+      });
+      return await fs.readFile(outputPath);
+    } finally {
+      await fs.remove(workDir);
+    }
+  }
+
   static async convertToPdf(inputPath: string): Promise<string> {
     const fileName = path.basename(inputPath, path.extname(inputPath));
     const outputPdf = path.join(OUTPUT_DIR, `${fileName}.pdf`);

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { startBackend } from "./helpers/server.mjs";
 import { config as loadDotEnv } from "dotenv";
 import { PrismaClient } from "@prisma/client";
+import JSZip from "jszip";
 
 loadDotEnv();
 
@@ -15,6 +16,15 @@ function uniqueSuffix(tag) {
   const ts = Date.now().toString(36);
   const rnd = Math.random().toString(36).slice(2, 6);
   return `${tag}${ts}${rnd}`;
+}
+
+async function makeDocxDataUrl() {
+  const zip = new JSZip();
+  zip.file("[Content_Types].xml", `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);
+  zip.file("_rels/.rels", `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
+  zip.file("word/document.xml", `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>{{name}}</w:t></w:r></w:p><w:sectPr/></w:body></w:document>`);
+  const bytes = await zip.generateAsync({ type: "nodebuffer" });
+  return `data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,${bytes.toString("base64")}`;
 }
 
 async function register(baseUrl, suffix) {
@@ -329,6 +339,58 @@ describe("Portfolio Builder catalog management", () => {
     assert.equal(template.res.status, 201, `template create failed: ${JSON.stringify(template.data)}`);
     assert.equal(template.data.template.specialty, "طب الأطفال");
 
+    // Existing PDF source data remains stored alongside a DOCX-native template.
+    const legacyPdf = await api(server.baseUrl, adminToken, "/api/admin/portfolio/templates", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "قالب PDF قديم",
+        universityId,
+        cohortId,
+        courseId,
+        kind: "ملف إنجاز",
+        pdfName: "legacy.pdf",
+        pdfDataUrl: "data:application/pdf;base64,JVBERi0xLjQK",
+        fields: [],
+      }),
+    });
+    assert.equal(legacyPdf.res.status, 201, `legacy template create failed: ${JSON.stringify(legacyPdf.data)}`);
+    const docxDataUrl = await makeDocxDataUrl();
+    const docxTemplate = await api(server.baseUrl, adminToken, "/api/admin/portfolio/templates", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "قالب Word",
+        universityId,
+        cohortId,
+        courseId,
+        kind: "ملف إنجاز",
+        status: "published",
+        docxName: "source.docx",
+        docxDataUrl,
+        fields: [{ id: "f-name", label: "اسم الطالب", type: "TEXT", defaultValue: "", required: true, placeholder: "{{name}}", docxLocation: { part: "word/document.xml", paragraph: 0, start: 0, end: 8 } }],
+      }),
+    });
+    assert.equal(docxTemplate.res.status, 201, `DOCX template create failed: ${JSON.stringify(docxTemplate.data)}`);
+
+    const published = await api(server.baseUrl, studentToken, `/api/portfolio/template?universityId=${universityId}&cohortId=${cohortId}&courseId=${courseId}`);
+    assert.equal(published.res.status, 200);
+    assert.equal(published.data.template.docxName, "source.docx");
+    assert.equal(published.data.template.docxDataUrl, docxDataUrl);
+    const generated = await fetch(`${server.baseUrl}/api/portfolio/template/${docxTemplate.data.template.id}/export?format=docx`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${studentToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ values: { "f-name": "Student & Writer" } }),
+    });
+    assert.equal(generated.status, 200);
+    const generatedZip = await JSZip.loadAsync(Buffer.from(await generated.arrayBuffer()));
+    const generatedXml = await generatedZip.file("word/document.xml").async("string");
+    assert.match(generatedXml, /Student &amp; Writer/);
+    assert.doesNotMatch(generatedXml, /\{\{|w:shd/);
+    const retainedSource = await api(server.baseUrl, studentToken, `/api/portfolio/template?universityId=${universityId}&cohortId=${cohortId}&courseId=${courseId}`);
+    assert.equal(retainedSource.data.template.docxDataUrl, docxDataUrl);
+    const legacyDetails = await api(server.baseUrl, adminToken, `/api/admin/portfolio/templates/${legacyPdf.data.template.id}`);
+    assert.equal(legacyDetails.data.template.pdfName, "legacy.pdf");
+    assert.ok(legacyDetails.data.template.pdfBytesLength > 0);
+
     // The specialty is editable and persisted.
     const patched = await api(
       server.baseUrl,
@@ -352,6 +414,11 @@ describe("Portfolio Builder catalog management", () => {
       { method: "DELETE" },
     );
     assert.equal(templateDel.res.status, 200);
+
+    const docxTemplateDel = await api(server.baseUrl, adminToken, `/api/admin/portfolio/templates/${docxTemplate.data.template.id}`, { method: "DELETE" });
+    assert.equal(docxTemplateDel.res.status, 200);
+    const legacyTemplateDel = await api(server.baseUrl, adminToken, `/api/admin/portfolio/templates/${legacyPdf.data.template.id}`, { method: "DELETE" });
+    assert.equal(legacyTemplateDel.res.status, 200);
 
     const unlinkCourse = await api(server.baseUrl, adminToken, `/api/admin/portfolio/courses/${courseId}`, {
       method: "PATCH",

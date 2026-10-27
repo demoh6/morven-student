@@ -13,8 +13,8 @@ export type { TemplateStatus } from '../model';
 
 /**
  * Admin-authored portfolio templates. These are persisted by the backend; this
- * store is the in-app cache and API boundary. The original uploaded PDF bytes
- * are fetched with each template and mirrored in the backend (source of truth).
+ * store is the in-app cache and API boundary. Original DOCX bytes are fetched
+ * for native templates; legacy PDF bytes are retained for existing templates.
  */
 export interface AdminPortfolioTemplate {
   id: string;
@@ -27,6 +27,8 @@ export interface AdminPortfolioTemplate {
   status: TemplateStatus;
   pdfName: string;
   pdfBytes: Uint8Array | null;
+  docxName?: string;
+  docxBytes?: Uint8Array | null;
   fields: TemplateFieldDefinition[];
   createdAt: number;
 }
@@ -54,6 +56,8 @@ function toPayload(template: Partial<AdminPortfolioTemplate>): Partial<TemplateP
   if (template.status !== undefined) payload.status = template.status;
   if (template.pdfName !== undefined) payload.pdfName = template.pdfName;
   if (template.pdfBytes !== undefined) payload.pdfBytes = template.pdfBytes;
+  if (template.docxName !== undefined) payload.docxName = template.docxName;
+  if (template.docxBytes !== undefined) payload.docxBytes = template.docxBytes;
   if (template.fields !== undefined) payload.fields = template.fields;
   return payload;
 }
@@ -113,16 +117,19 @@ export const usePortfolioAdminStore = create<AdminState>((set, get) => ({
       status: template.status,
       pdfName: template.pdfName,
       pdfBytes: template.pdfBytes ?? null,
+      docxName: template.docxName ?? '',
+      docxBytes: template.docxBytes ?? null,
       fields: template.fields,
     });
-    set((state) => ({ templates: [created, ...state.templates] }));
-    return created;
+    const withSourceBytes = { ...created, pdfBytes: template.pdfBytes, docxBytes: template.docxBytes };
+    set((state) => ({ templates: [withSourceBytes, ...state.templates] }));
+    return withSourceBytes;
   },
 
   update: async (id, patch) => {
     const updated = await updatePortfolioTemplate(id, toPayload(patch));
     set((state) => ({
-      templates: state.templates.map((t) => (t.id === id ? { ...t, ...updated, id } : t)),
+      templates: state.templates.map((t) => (t.id === id ? { ...t, ...updated, ...patch, id } : t)),
     }));
     return updated;
   },

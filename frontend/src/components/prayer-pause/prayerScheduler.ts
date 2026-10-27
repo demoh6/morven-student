@@ -32,6 +32,7 @@ import { WINDOW_MINUTES } from './config';
 import { usePrayerPauseStore } from './prayerPauseStore';
 import { usePomodoroStore } from '@/pages/tools/GeneralTools/Pomodoro/usePomodoroStore';
 import { useQuranStore } from '@/pages/tools/GeneralTools/Quran/quranStore';
+import { playPrayerAdhanOpening, preparePrayerAdhanAudio } from './prayerAdhanSound';
 
 /* ── Tuning constants ──────────────────────────────────────────────────── */
 
@@ -143,6 +144,7 @@ function pauseQuranIfPlaying(): void {
 function runEnterSideEffectsOnce(windowId: string): void {
   if (sideEffectsExecuted.has(windowId)) return;
   sideEffectsExecuted.add(windowId);
+  playPrayerAdhanOpening();
   pausePomodoroIfRunning();
   pauseQuranIfPlaying();
 }
@@ -292,6 +294,7 @@ export function unbindGlobalListeners(): void {
  * (StrictMode double-mount, HMR) never create competing timeouts.
  */
 export function startPrayerScheduler(): void {
+  preparePrayerAdhanAudio();
   bindGlobalListeners();
   if (started) {
     // Already running — still re-evaluate once so a long-idle module picks up

@@ -6,18 +6,25 @@ import type { PortfolioField } from '../types';
 import type { EditorSummary } from '../editor/PortfolioEditor';
 import { isFieldComplete } from '../editor/PortfolioEditor';
 import { portfolioLabels } from '../labels';
+import { exportPortfolioDocx } from '../api/portfolioApi';
+import { saveAs } from 'file-saver';
 
 interface ExportAreaProps {
   fields: PortfolioField[];
   summary: EditorSummary;
   onBackToEditor: () => void;
   onRestart: () => void;
+  templateId?: string;
+  values: Record<string, string>;
+  docxAvailable: boolean;
 }
 
-export default function ExportArea({ fields, summary, onBackToEditor, onRestart }: ExportAreaProps) {
+export default function ExportArea({ fields, summary, onBackToEditor, onRestart, templateId, values, docxAvailable }: ExportAreaProps) {
   const l = portfolioLabels.export;
   const [showComingSoon, setShowComingSoon] = useState(false);
   const [openFormat, setOpenFormat] = useState<'word' | 'pdf' | null>(null);
+  const [exportError, setExportError] = useState('');
+  const [exporting, setExporting] = useState(false);
 
   const requiredFields = useMemo(() => fields.filter((f) => f.required), [fields]);
   const completed = useMemo(() => requiredFields.filter((f) => isFieldComplete(f)).length, [requiredFields]);
@@ -27,6 +34,20 @@ export default function ExportArea({ fields, summary, onBackToEditor, onRestart 
   const openMock = (format: 'word' | 'pdf') => {
     setOpenFormat(format);
     setShowComingSoon(true);
+  };
+
+  const exportFile = async (format: 'docx' | 'pdf') => {
+    if (!docxAvailable || !templateId) { openMock(format === 'docx' ? 'word' : 'pdf'); return; }
+    setExporting(true);
+    setExportError('');
+    try {
+      const blob = await exportPortfolioDocx(templateId, values, format);
+      saveAs(blob, `portfolio.${format}`);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'تعذر إنشاء المستند');
+    } finally {
+      setExporting(false);
+    }
   };
 
   return (
@@ -76,7 +97,8 @@ export default function ExportArea({ fields, summary, onBackToEditor, onRestart 
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <button
-              onClick={() => openMock('word')}
+              onClick={() => void exportFile('docx')}
+              disabled={exporting}
               className="group rounded-2xl border-2 border-dashed border-gray-300 dark:border-gray-600 hover:border-primary-400 dark:hover:border-primary-500 p-5 transition-colors text-center"
             >
               <div className="text-3xl mb-2">📄</div>
@@ -84,7 +106,8 @@ export default function ExportArea({ fields, summary, onBackToEditor, onRestart 
               <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">توليد مستند قابل للتعديل</p>
             </button>
             <button
-              onClick={() => openMock('pdf')}
+              onClick={() => void exportFile('pdf')}
+              disabled={exporting}
               className="group rounded-2xl border-2 border-dashed border-gray-300 dark:border-gray-600 hover:border-primary-400 dark:hover:border-primary-500 p-5 transition-colors text-center"
             >
               <div className="text-3xl mb-2">📕</div>
@@ -92,6 +115,8 @@ export default function ExportArea({ fields, summary, onBackToEditor, onRestart 
               <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">نسخة للطباعة بتنسيق ثابت</p>
             </button>
           </div>
+
+          {exportError && <p role="alert" className="mt-3 text-sm text-red-500">{exportError}</p>}
 
           <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-4 text-center leading-relaxed">{l.banknote}</p>
         </Card>

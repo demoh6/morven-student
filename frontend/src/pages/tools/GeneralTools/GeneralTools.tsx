@@ -39,6 +39,7 @@ interface GeneralToolPageProps {
 }
 export default function GeneralToolPage({ toolId }: GeneralToolPageProps) {
   const navigate = useNavigate();
+  const [portfolioWorkflowEntered, setPortfolioWorkflowEntered] = useState(false);
   const tool = getToolById(toolId);
   const adhkarCategory = useAdhkarStore((s) => s.currentCategory);
   // Inside an Adhkar category, the page owns its own chrome (hero + back
@@ -77,7 +78,7 @@ export default function GeneralToolPage({ toolId }: GeneralToolPageProps) {
       break;
 
     case 'portfolio-builder':
-      content = <PortfolioBuilder />;
+      content = <PortfolioBuilder entered={portfolioWorkflowEntered} onEnteredChange={setPortfolioWorkflowEntered} />;
       break;
 
  
@@ -123,7 +124,7 @@ export default function GeneralToolPage({ toolId }: GeneralToolPageProps) {
         </motion.div>
       )}
 
-      {!inAdhkarCategory && tool && tool.id !== 'notes' && (
+      {!inAdhkarCategory && tool && tool.id !== 'notes' && !(toolId === 'portfolio-builder' && portfolioWorkflowEntered) && (
         <ToolHero
           icon={<tool.icon className="w-7 h-7" />}
           title={tool.name}

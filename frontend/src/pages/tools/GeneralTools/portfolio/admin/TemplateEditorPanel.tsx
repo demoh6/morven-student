@@ -29,6 +29,7 @@ import CohortFormModal from './catalog/CohortFormModal';
 import CourseFormModal from './catalog/CourseFormModal';
 import UniversityFormModal from './catalog/UniversityFormModal';
 import PdfTemplateEditor from './PdfTemplateEditor';
+import DocxTemplateEditor from './DocxTemplateEditor';
 
 interface TemplateEditorPanelProps {
   existing: AdminPortfolioTemplate | null;
@@ -62,6 +63,8 @@ export default function TemplateEditorPanel({ existing, selection, onBack, onSav
   const [status, setStatus] = useState<TemplateStatus>(existing?.status ?? 'draft');
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(existing?.pdfBytes ?? null);
   const [pdfName, setPdfName] = useState(existing?.pdfName ?? '');
+  const [docxBytes, setDocxBytes] = useState<Uint8Array | null>(existing?.docxBytes ?? null);
+  const [docxName, setDocxName] = useState(existing?.docxName ?? '');
   const [fields, setFields] = useState<TemplateFieldDefinition[]>(existing?.fields ?? []);
 
   const [universityId, setUniversityId] = useState(existing?.universityId ?? selection?.universityId ?? '');
@@ -159,10 +162,12 @@ export default function TemplateEditorPanel({ existing, selection, onBack, onSav
         status,
         pdfName,
         pdfBytes,
+        docxName,
+        docxBytes,
         fields,
         createdAt: existing?.createdAt ?? Date.now(),
       }),
-    [existing, name, kind, specialty, status, universityId, batchId, subjectId, pdfName, pdfBytes, fields, subject],
+    [existing, name, kind, specialty, status, universityId, batchId, subjectId, pdfName, pdfBytes, docxName, docxBytes, fields, subject],
   );
 
   const handleSaveTemplate = () => {
@@ -177,6 +182,8 @@ export default function TemplateEditorPanel({ existing, selection, onBack, onSav
       status,
       pdfName,
       pdfBytes,
+      docxName,
+      docxBytes,
       fields,
       createdAt: existing?.createdAt ?? Date.now(),
     };
@@ -277,15 +284,24 @@ export default function TemplateEditorPanel({ existing, selection, onBack, onSav
         </div>
       )}
 
-      <PdfTemplateEditor
-        template={template}
+      <DocxTemplateEditor
+        docxBytes={docxBytes}
+        docxName={docxName}
         fields={fields}
         onFieldsChange={setFields}
-        onPdfChange={(pdf) => {
-          setPdfName(pdf.pdfName);
-          setPdfBytes(pdf.pdfBytes);
+        onDocxChange={(docx) => {
+          setDocxName(docx.docxName);
+          setDocxBytes(docx.docxBytes);
+          setFields((current) => current.map((field) => ({ ...field, placeholder: undefined, docxLocation: undefined })));
         }}
       />
+
+      {!docxBytes && pdfBytes && (
+        <div className="space-y-2">
+          <p className="text-xs text-amber-600 dark:text-amber-400">هذا قالب PDF قديم. سيظل محفوظاً ومتوافقاً مع الطلاب حتى رفع نسخة DOCX أصلية.</p>
+          <PdfTemplateEditor template={template} fields={fields} onFieldsChange={setFields} onPdfChange={(pdf) => { setPdfName(pdf.pdfName); setPdfBytes(pdf.pdfBytes); }} />
+        </div>
+      )}
 
       <UniversityFormModal
         open={addKind === 'university'}

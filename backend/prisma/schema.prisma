@@ -635,11 +635,10 @@ model CourseCohort {
   @@map("course_cohorts")
 }
 
-// An admin-authored portfolio template. The original uploaded PDF is the source
-// of truth and its bytes are stored in PostgreSQL (same pattern as StoredImage)
-// so they survive container restarts. `fields` is the admin-defined placement of
-// student fields on the PDF. `status` is "draft" | "published"; only published
-// templates with fields and PDF bytes are offered to students.
+// Admin-authored portfolio template. New templates use the original DOCX bytes
+// as their canonical source and keep field locations in OOXML-aware JSON. PDF
+// columns remain for pre-migration templates and consumers. Both are stored in
+// PostgreSQL so files survive container restarts.
 model PortfolioTemplate {
   id           String     @id @default(uuid())
   name         String
@@ -651,6 +650,8 @@ model PortfolioTemplate {
   status       String     @default("draft")
   pdfName      String     @map("pdf_name")
   pdfBytes     Bytes?     @map("pdf_bytes")
+  docxName     String?    @map("docx_name")
+  docxBytes    Bytes?     @map("docx_bytes")
   fields       Json       @default("[]")
   createdAt    DateTime   @default(now()) @map("created_at")
   updatedAt    DateTime   @updatedAt @map("updated_at")

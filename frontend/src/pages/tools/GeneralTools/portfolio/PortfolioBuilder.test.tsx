@@ -1,6 +1,7 @@
 ﻿import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { useState } from 'react';
 import PortfolioBuilder from './PortfolioBuilder';
 import { useAuthStore } from '@/pages/auth/useAuthStore';
 import type { AuthUser } from '@/pages/auth/authApi';
@@ -57,9 +58,14 @@ function seedCatalog() {
 }
 
 function renderBuilder() {
+  function BuilderHarness() {
+    const [entered, setEntered] = useState(false);
+    return <PortfolioBuilder entered={entered} onEnteredChange={setEntered} />;
+  }
+
   return render(
     <MemoryRouter>
-      <PortfolioBuilder />
+      <BuilderHarness />
     </MemoryRouter>,
   );
 }
@@ -85,6 +91,8 @@ describe('PortfolioBuilder student flow', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'ابدأ الإنشاء' }));
     expect(screen.getByText('اختر جامعتك')).toBeInTheDocument();
+    expect(screen.queryByText('تأسست 1977')).not.toBeInTheDocument();
+    expect(screen.getByText('جامعة النجاح الوطنية')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /جامعة النجاح الوطنية/ }));
     fireEvent.click(screen.getByRole('button', { name: /^متابعة$/ }));
