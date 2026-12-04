@@ -143,7 +143,9 @@ function initAudio(): HTMLAudioElement {
       : pickNextSurah(state.surahs, state.currentSurah);
 
     if (next && state.currentReciter) {
-      state.setSurah(next);
+      // Automatic progression must always start the next surah, even if the
+      // browser reported a pause alongside `ended`. The reciter is preserved.
+      state.setSurah(next, { autoplay: true });
       return;
     }
 
@@ -175,7 +177,7 @@ interface QuranStore {
   stopAfterCurrent: boolean;
 
   setReciter: (reciter: Reciter) => void;
-  setSurah: (surah: Surah) => void;
+  setSurah: (surah: Surah, options?: { autoplay?: boolean }) => void;
   setSurahs: (surahs: Surah[]) => void;
   play: () => void;
   pause: () => void;
@@ -211,15 +213,15 @@ export const useQuranStore = create<QuranStore>((set, get) => ({
     }
   },
 
-  setSurah: (surah) => {
+  setSurah: (surah, options) => {
     const state = get();
-    const wasPlaying = state.isPlaying;
+    const autoplay = options?.autoplay ?? state.isPlaying;
 
     set({ currentSurah: surah, currentTime: 0, duration: 0 });
 
     if (!state.currentReciter) return;
 
-    void applyAudioSource(state.currentReciter, surah, wasPlaying);
+    void applyAudioSource(state.currentReciter, surah, autoplay);
   },
 
   setSurahs: (surahs) => {
