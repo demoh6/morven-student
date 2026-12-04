@@ -72,6 +72,20 @@ function parseCacheKey(url: string): string | null {
 interface AudioIndexEntry {
   size: number;
   at: number;
+  // Optional human-readable metadata so the downloads manager can show names
+  // even when the current reciter list no longer contains the reciter.
+  reciterName?: string;
+  surahName?: string;
+}
+
+export interface StoredAudioDownload {
+  key: string;
+  reciterId: string;
+  surahId: number;
+  size: number;
+  downloadedAt: number | null;
+  reciterName: string | null;
+  surahName: string | null;
 }
 
 type AudioIndex = Record<string, AudioIndexEntry>;
@@ -186,6 +200,7 @@ export async function downloadSurah(
   reciter: Reciter,
   surah: Surah,
   onProgress?: (ratio: number) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   if (!downloadsSupported()) throw new Error('unsupported');
 
@@ -200,6 +215,7 @@ export async function downloadSurah(
 
   const response = await fetch(audioUrl(reciter.server, surah.id), {
     mode: 'cors',
+    signal,
   });
 
   if (!response.ok) throw new Error(`http-${response.status}`);
@@ -217,6 +233,11 @@ export async function downloadSurah(
   if (response.body) {
     const reader = response.body.getReader();
     for (;;) {
+      if (signal?.aborted) {
+        await reader.cancel().catch(() => {});
+        throw new DOMException('Aborted', 'AbortError');
+      }
+
       const { done, value } = await reader.read();
       if (done) break;
       if (value && value.length > 0) {
@@ -267,6 +288,8 @@ export async function downloadSurah(
   index[downloadKey(reciter.id, surah.id)] = {
     size: blob.size,
     at: Date.now(),
+    reciterName: reciter.name,
+    surahName: surah.name,
   };
   writeIndex(index);
 
@@ -277,14 +300,124 @@ export async function removeDownload(
   reciterId: string,
   surahId: number,
 ): Promise<void> {
-  if (!downloadsSupported()) return;
+  if (!downloadsSupported()) throw new Error('unsupported');
 
-  try {
-    const cache = await openAudioCache();
-    await cache.delete(cacheKey(reciterId, surahId));
-  } finally {
-    const index = readIndex();
-    delete index[downloadKey(reciterId, surahId)];
-    writeIndex(index);
+  const cache = await openAudioCache();
+  // Let cache errors propagate so callers can report a failed deletion. The
+  // metadata index is only reconciled once the audio file is really gone.
+  await cache.delete(cacheKey(reciterId, surahId));
+
+  const index = readIndex();
+  delete index[downloadKey(reciterId, surahId)];
+  writeIndex(index);
+}
+
+/**
+ * Delete every Quran audio file in the dedicated cache and its metadata.
+ * Only synthetic Morven Quran keys are touched, so unrelated cache entries
+ * (other applications/features) are never affected.
+ */
+export async function removeAllDownloads(): Promise<void> {
+  if (!downloadsSupported()) throw new Error('unsupported');
+
+  const cache = await openAudioCache();
+  const requests = await cache.keys();
+  const index = readIndex();
+
+  let firstError: unknown = null;
+  let changed = false;
+
+  for (const request of requests) {
+    const key = parseCacheKey(request.url);
+    if (!key) continue;
+
+    try {
+      await cache.delete(request);
+      delete index[key];
+      changed = true;
+    } catch (error) {
+      if (!firstError) firstError = error;
+    }
   }
+
+  if (changed) writeIndex(index);
+  if (firstError) throw firstError;
+}
+
+/**
+ * Enumerate the files actually present in Cache Storage (the source of truth)
+ * with their real sizes. Entries that are empty/corrupt are skipped so the
+ * manager never lists a file that cannot be played offline.
+ */
+export async function listStoredDownloads(): Promise<StoredAudioDownload[]> {
+  if (!downloadsSupported()) return [];
+
+  const cache = await openAudioCache();
+  const requests = await cache.keys();
+  const index = readIndex();
+  const result: StoredAudioDownload[] = [];
+
+  for (const request of requests) {
+    const key = parseCacheKey(request.url);
+    if (!key) continue;
+
+    const response = await cache.match(request);
+    if (!response) continue;
+
+    let size = Number(response.headers.get('X-Morven-Size')) || 0;
+    if (!size) {
+      try {
+        size = (await response.blob()).size;
+      } catch {
+        size = 0;
+      }
+    }
+    if (size <= 0) continue;
+
+    const colon = key.indexOf(':');
+    const reciterId = key.slice(0, colon);
+    const surahId = Number(key.slice(colon + 1));
+    const entry = index[key];
+
+    result.push({
+      key,
+      reciterId,
+      surahId,
+      size,
+      downloadedAt: entry?.at ?? null,
+      reciterName: entry?.reciterName ?? null,
+      surahName: entry?.surahName ?? null,
+    });
+  }
+
+  result.sort((a, b) => {
+    const aReciter = Number(a.reciterId);
+    const bReciter = Number(b.reciterId);
+    if (!Number.isNaN(aReciter) && !Number.isNaN(bReciter) && aReciter !== bReciter) {
+      return aReciter - bReciter;
+    }
+    return a.surahId - b.surahId;
+  });
+
+  return result;
+}
+
+const SIZE_UNITS = ['بايت', 'كيلوبايت', 'ميجابايت', 'جيجابايت'] as const;
+
+/** Human-readable, Arabic-localised file size. */
+export function formatAudioSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return `0 ${SIZE_UNITS[0]}`;
+
+  let value = bytes;
+  let unit = 0;
+
+  while (value >= 1024 && unit < SIZE_UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+
+  const formatted =
+    unit === 0 ? String(Math.round(value)) : value.toFixed(value >= 10 ? 0 : 1);
+
+  return `${formatted} ${SIZE_UNITS[unit]}`;
 }

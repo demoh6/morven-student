@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Reciter, Surah } from '@/pages/tools/GeneralTools/Quran/quran';
 import { audioUrl, getCachedAudioUrl } from '@/pages/tools/GeneralTools/Quran/quranDownloads';
+import { pickNextSurah, pickShuffledSurah } from '@/pages/tools/GeneralTools/Quran/quranPlayback';
 import { useAppStore } from '@/store/useAppStore';
 import { OFFLINE_NOTICE_DURATION_MS } from '@/hooks/useOnlineStatus';
 
@@ -90,6 +91,18 @@ async function applyAudioSource(
   }
 }
 
+/** Fallback for audio that ended naturally, keeping currentTime in sync. */
+function replayCurrent(reciter: Reciter, surah: Surah): void {
+  const audio = initAudio();
+  useQuranStore.setState({ currentTime: 0 });
+  audio.currentTime = 0;
+  audio.play().catch(() => {});
+  // If the source was released for any reason (e.g. a failed load), rebuild it.
+  if (!audio.src || audio.src === window.location.href) {
+    void applyAudioSource(reciter, surah, true);
+  }
+}
+
 function initAudio(): HTMLAudioElement {
   if (_audio) return _audio;
 
@@ -111,6 +124,29 @@ function initAudio(): HTMLAudioElement {
   });
 
   _audio.addEventListener('ended', () => {
+    const state = useQuranStore.getState();
+
+    // Stop-after-current wins over every other mode: the user explicitly
+    // asked playback not to continue past this surah.
+    if (state.stopAfterCurrent) {
+      useQuranStore.setState({ isPlaying: false });
+      return;
+    }
+
+    if (state.repeatCurrent && state.currentSurah && state.currentReciter) {
+      replayCurrent(state.currentReciter, state.currentSurah);
+      return;
+    }
+
+    const next = state.shuffle
+      ? pickShuffledSurah(state.surahs, state.currentSurah)
+      : pickNextSurah(state.surahs, state.currentSurah);
+
+    if (next && state.currentReciter) {
+      state.setSurah(next);
+      return;
+    }
+
     useQuranStore.setState({ isPlaying: false });
   });
 
@@ -128,17 +164,27 @@ function initAudio(): HTMLAudioElement {
 interface QuranStore {
   currentReciter: Reciter | null;
   currentSurah: Surah | null;
+  surahs: Surah[];
   isPlaying: boolean;
   volume: number;
   duration: number;
   currentTime: number;
 
+  shuffle: boolean;
+  repeatCurrent: boolean;
+  stopAfterCurrent: boolean;
+
   setReciter: (reciter: Reciter) => void;
   setSurah: (surah: Surah) => void;
+  setSurahs: (surahs: Surah[]) => void;
   play: () => void;
   pause: () => void;
   seek: (time: number) => void;
   setVolume: (volume: number) => void;
+
+  toggleShuffle: () => void;
+  toggleRepeatCurrent: () => void;
+  toggleStopAfterCurrent: () => void;
 
   _setCurrentTime: (time: number) => void;
   _setDuration: (duration: number) => void;
@@ -147,10 +193,15 @@ interface QuranStore {
 export const useQuranStore = create<QuranStore>((set, get) => ({
   currentReciter: null,
   currentSurah: null,
+  surahs: [],
   isPlaying: false,
   volume: 0.8,
   duration: 0,
   currentTime: 0,
+
+  shuffle: false,
+  repeatCurrent: false,
+  stopAfterCurrent: false,
 
   setReciter: (reciter) => {
     set({ currentReciter: reciter });
@@ -169,6 +220,10 @@ export const useQuranStore = create<QuranStore>((set, get) => ({
     if (!state.currentReciter) return;
 
     void applyAudioSource(state.currentReciter, surah, wasPlaying);
+  },
+
+  setSurahs: (surahs) => {
+    set({ surahs });
   },
 
   play: () => {
@@ -203,6 +258,21 @@ export const useQuranStore = create<QuranStore>((set, get) => ({
     const audio = initAudio();
     audio.volume = volume;
     set({ volume });
+  },
+
+  // All three playback modes are independent toggles. When more than one is
+  // active the ended handler applies a fixed precedence so the result is still
+  // predictable: stop-after-current > repeat-current > shuffle/next.
+  toggleShuffle: () => {
+    set((state) => ({ shuffle: !state.shuffle }));
+  },
+
+  toggleRepeatCurrent: () => {
+    set((state) => ({ repeatCurrent: !state.repeatCurrent }));
+  },
+
+  toggleStopAfterCurrent: () => {
+    set((state) => ({ stopAfterCurrent: !state.stopAfterCurrent }));
   },
 
   _setCurrentTime: (time) => {

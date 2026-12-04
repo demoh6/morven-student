@@ -5,12 +5,13 @@ import { Spinner } from '@/components/UI/Loading';
 import { ReciterSelector } from '@/pages/tools/GeneralTools/Quran/ReciterSelector';
 import { SurahSelector } from '@/pages/tools/GeneralTools/Quran/SurahSelector';
 import { QuranPlayer } from '@/pages/tools/GeneralTools/Quran/QuranPlayer';
+import { QuranPlayerCard } from '@/pages/tools/GeneralTools/Quran/QuranPlayerCard';
 import { useQuranData } from '@/pages/tools/GeneralTools/Quran/quranApi';
 import { useQuranDownloadStore } from '@/pages/tools/GeneralTools/Quran/useQuranDownloadStore';
 import { useOnlineStatus, useOfflineNotice } from '@/hooks/useOnlineStatus';
 import { Button } from '@/components/UI/Button';
 import { useEffect, useRef } from 'react';
-import { Book, Headphones, AlertCircle, WifiOff } from 'lucide-react';
+import { Headphones, AlertCircle, WifiOff } from 'lucide-react';
 
 export default function QuranPage() {
   const { currentReciter, currentSurah, setReciter, setSurah } = useQuranStore();
@@ -99,23 +100,7 @@ export default function QuranPage() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3 }}
       >
-        <Card className="overflow-hidden">
-          <div className="flex flex-col items-center justify-center text-center gap-4 py-2">
-            <div className="w-12 h-14 rounded-2xl bg-primary-100 dark:bg-primary-900/30 flex items-center justify-center text-primary-600 dark:text-primary-400">
-              <Book className="w-6 h-6" />
-            </div>
-
-            <div className="max-w-3xl">
-              <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-                القرآن الكريم
-              </h1>
-
-              <p className="mt-2 text-base text-gray-500 dark:text-gray-400">
-                استمع إلى القرآن الكريم مع عدة قراء
-              </p>
-            </div>
-          </div>
-        </Card>
+        <QuranPlayerCard reciters={reciters} surahs={surahs} />
       </motion.div>
 
       <motion.div

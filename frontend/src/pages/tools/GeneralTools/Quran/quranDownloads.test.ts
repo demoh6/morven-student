@@ -4,9 +4,12 @@ import {
   QuotaError,
   downloadSurah,
   downloadsSupported,
+  formatAudioSize,
   getCachedAudioUrl,
   isDownloaded,
   listDownloadedKeys,
+  listStoredDownloads,
+  removeAllDownloads,
   removeDownload,
 } from '@/pages/tools/GeneralTools/Quran/quranDownloads';
 
@@ -159,5 +162,69 @@ describe('quranDownloads', () => {
 
   it('returns null for a surah that has not been downloaded', async () => {
     expect(await getCachedAudioUrl('5', 1)).toBeNull();
+  });
+
+  it('lists stored downloads with real sizes and metadata', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => okResponse(new Uint8Array([1, 2, 3, 4]))),
+    );
+
+    await downloadSurah(reciter, surah);
+    await downloadSurah(reciter, { id: 2, name: 'البقرة' });
+
+    const stored = await listStoredDownloads();
+
+    expect(stored).toHaveLength(2);
+    expect(stored[0]).toMatchObject({
+      key: '5:1',
+      reciterId: '5',
+      surahId: 1,
+      size: 4,
+      reciterName: 'أحمد العجمي',
+      surahName: 'الفاتحة',
+    });
+    expect(stored[1]).toMatchObject({ key: '5:2', surahId: 2, size: 4 });
+    expect(stored[0].downloadedAt).toEqual(expect.any(Number));
+  });
+
+  it('removes every Quran download without touching unrelated cache entries', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => okResponse(new Uint8Array([1, 2, 3]))),
+    );
+
+    await downloadSurah(reciter, surah);
+    await downloadSurah(reciter, { id: 2, name: 'البقرة' });
+
+    cache.store.set(
+      'https://example.com/unrelated',
+      new Response(new Uint8Array([9])),
+    );
+
+    await removeAllDownloads();
+
+    expect(await listDownloadedKeys()).toEqual([]);
+    expect(await listStoredDownloads()).toEqual([]);
+    expect(cache.store.has('https://example.com/unrelated')).toBe(true);
+  });
+
+  it('propagates a cache deletion failure from removeAllDownloads', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(okResponse(new Uint8Array([1, 2, 3]))),
+    );
+    await downloadSurah(reciter, surah);
+
+    vi.spyOn(cache, 'delete').mockRejectedValue(new Error('delete failed'));
+
+    await expect(removeAllDownloads()).rejects.toThrow('delete failed');
+  });
+
+  it('formats audio sizes in Arabic units', () => {
+    expect(formatAudioSize(0)).toBe('0 بايت');
+    expect(formatAudioSize(512)).toBe('512 بايت');
+    expect(formatAudioSize(1024)).toBe('1.0 كيلوبايت');
+    expect(formatAudioSize(1024 * 1024)).toBe('1.0 ميجابايت');
   });
 });
