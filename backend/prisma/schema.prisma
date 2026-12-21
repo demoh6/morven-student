@@ -39,6 +39,8 @@ model User {
   userFiles     UserFile[]
   pomodoroStats PomodoroStats?
   adhkarProgress AdhkarProgress[]
+  tasbeehDhikrs  TasbeehDhikr[]
+  tasbeehEvents  TasbeehEvent[]
   userPreference UserPreference?
 
   @@map("users")
@@ -549,6 +551,45 @@ model AdhkarProgress {
 
   @@unique([userId, day])
   @@map("adhkar_progress")
+}
+
+// Digital Tasbeeh (electronic prayer beads) inside the Adhkar tool.
+// Entries are created and named by the user — there is no bundled phrase list.
+// `clientId` is generated on the device and used by every endpoint and by the
+// offline queue, so a record created offline keeps the same identity after it
+// reaches the server (no id aliasing while events are in flight).
+model TasbeehDhikr {
+  id          String         @id @default(uuid())
+  userId      String         @map("user_id")
+  clientId    String         @map("client_id")
+  text        String
+  targetCount Int?           @map("target_count")
+  count       Int            @default(0)
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  events      TasbeehEvent[]
+
+  @@unique([userId, clientId])
+  @@index([userId])
+  @@map("tasbeeh_dhikrs")
+}
+
+// Idempotent counter operations. Each tap/reset carries a client-generated
+// `eventId`; replaying the same event after a reconnect never counts twice.
+model TasbeehEvent {
+  id        String       @id @default(uuid())
+  userId    String       @map("user_id")
+  entryId   String       @map("entry_id")
+  eventId   String       @map("event_id")
+  type      String
+  createdAt DateTime     @default(now()) @map("created_at")
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entry     TasbeehDhikr @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, eventId])
+  @@index([userId, entryId])
+  @@map("tasbeeh_events")
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

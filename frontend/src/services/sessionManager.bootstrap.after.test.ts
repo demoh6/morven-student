@@ -41,6 +41,8 @@ vi.mock('@/services/userDataApi', () => ({
   fetchUserFiles: vi.fn(),
   fetchPomodoroStats: vi.fn(),
   fetchAdhkarProgress: vi.fn(),
+  fetchTasbeehEntries: vi.fn(),
+  saveTasbeehEntry: vi.fn(),
   createTask: vi.fn(),
   createExam: vi.fn(),
   createFlashcard: vi.fn(),

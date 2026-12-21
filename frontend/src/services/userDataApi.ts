@@ -356,6 +356,58 @@ export async function saveAdhkarProgress(
   return res.progress;
 }
 
+// Digital Tasbeeh (user-created dhikr entries) ---------------------------
+
+export interface ServerTasbeehEntry {
+  clientId: string;
+  text: string;
+  targetCount: number | null;
+  count: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export async function fetchTasbeehEntries(): Promise<ServerTasbeehEntry[]> {
+  const res = await authRequest<{ entries: ServerTasbeehEntry[] }>(
+    '/api/tasbeeh/entries',
+  );
+  return res.entries;
+}
+
+export async function saveTasbeehEntry(data: {
+  clientId: string;
+  text: string;
+  targetCount: number | null;
+  /** Only used by guest → account migration; never sent by live sync. */
+  count?: number;
+}): Promise<ServerTasbeehEntry> {
+  const { clientId, ...body } = data;
+  const res = await authRequest<{ entry: ServerTasbeehEntry }>(
+    `/api/tasbeeh/entries/${encodeURIComponent(clientId)}`,
+    { method: 'PUT', body: JSON.stringify(body) },
+  );
+  return res.entry;
+}
+
+export async function deleteTasbeehEntry(clientId: string): Promise<void> {
+  await authRequest(`/api/tasbeeh/entries/${encodeURIComponent(clientId)}`, {
+    method: 'DELETE',
+  });
+}
+
+/** Apply one idempotent counter operation. `eventId` makes retries safe. */
+export async function sendTasbeehEvent(
+  clientId: string,
+  eventId: string,
+  type: 'increment' | 'reset',
+): Promise<ServerTasbeehEntry> {
+  const res = await authRequest<{ entry: ServerTasbeehEntry }>(
+    `/api/tasbeeh/entries/${encodeURIComponent(clientId)}/${type}`,
+    { method: 'POST', body: JSON.stringify({ eventId }) },
+  );
+  return res.entry;
+}
+
 // Achievements (increment) -----------------------------------------------
 
 export async function incrementAchievements(

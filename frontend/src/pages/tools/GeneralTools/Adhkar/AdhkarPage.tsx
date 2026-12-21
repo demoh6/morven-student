@@ -12,6 +12,7 @@ import { AdhkarCard } from '@/pages/tools/GeneralTools/Adhkar/AdhkarCard';
 import { CategoryCard } from '@/pages/tools/GeneralTools/Adhkar/CategoryCard';
 import { AddDhikrModal, type EditedDhikr } from '@/pages/tools/GeneralTools/Adhkar/AddDhikrModal';
 import { DeleteDhikrModal } from '@/pages/tools/GeneralTools/Adhkar/DeleteDhikrModal';
+import { TasbeehView } from '@/pages/tools/GeneralTools/Adhkar/TasbeehView';
 import { useAdhkarStore } from '@/pages/tools/GeneralTools/Adhkar/useAdhkarStore';
 import {
   useAdhkarApprovedStore,
@@ -46,6 +47,7 @@ import {
   CircleCheck,
   RotateCcw,
   BookmarkPlus,
+  CircleDot,
 } from 'lucide-react';
 
 // =============================================================================
@@ -135,6 +137,8 @@ function useDhikrAdminActions() {
 export default function AdhkarPage() {
   const currentCategory = useAdhkarStore((s) => s.currentCategory);
   const setCategory = useAdhkarStore((s) => s.setCategory);
+  const tasbeehOpen = useAdhkarStore((s) => s.tasbeehOpen);
+  const setTasbeehOpen = useAdhkarStore((s) => s.setTasbeehOpen);
   const admin = useDhikrAdminActions();
   const period = useDayPeriod();
 
@@ -147,7 +151,17 @@ export default function AdhkarPage() {
   return (
     <div className="space-y-6">
       <AnimatePresence mode="wait">
-        {currentCategory ? (
+        {tasbeehOpen ? (
+          <motion.div
+            key="tasbeeh"
+            initial={{ opacity: 0, x: -16 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 16 }}
+            transition={{ duration: 0.25 }}
+          >
+            <TasbeehView onBack={() => setTasbeehOpen(false)} />
+          </motion.div>
+        ) : currentCategory ? (
           <motion.div
             key="category"
             initial={{ opacity: 0, x: -16 }}
@@ -174,6 +188,7 @@ export default function AdhkarPage() {
           >
             <Overview
               onSelect={setCategory}
+              onOpenTasbeeh={() => setTasbeehOpen(true)}
               canManage={admin.canManage}
               onEdit={admin.startEdit}
               onDelete={admin.startDelete}
@@ -210,12 +225,14 @@ export default function AdhkarPage() {
 
 function Overview({
   onSelect,
+  onOpenTasbeeh,
   canManage,
   onEdit,
   onDelete,
   period,
 }: {
   onSelect: (c: DhikrCategory) => void;
+  onOpenTasbeeh: () => void;
   canManage: boolean;
   onEdit: (dhikr: Dhikr) => void;
   onDelete: (dhikr: Dhikr) => void;
@@ -252,6 +269,27 @@ function Overview({
 
   return (
     <div className="space-y-5">
+      {/* Digital Tasbeeh lives inside the Adhkar tool — no separate tool item. */}
+      <button
+        type="button"
+        data-testid="open-tasbeeh"
+        onClick={onOpenTasbeeh}
+        className="w-full flex items-center gap-3 rounded-2xl border border-primary-200 dark:border-primary-900/50 bg-primary-50/70 dark:bg-primary-900/10 p-4 text-start transition-colors hover:bg-primary-100/70 dark:hover:bg-primary-900/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+      >
+        <span className="w-11 h-11 rounded-xl bg-primary-100 dark:bg-primary-900/40 flex items-center justify-center text-primary-600 dark:text-primary-400 shrink-0">
+          <CircleDot className="w-5 h-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-bold text-gray-800 dark:text-gray-100">
+            المسبحة الرقمية
+          </span>
+          <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+            أضف أذكارك الخاصة وعدّها بعدّاد مستقل لكل ذكر، حتى دون اتصال
+          </span>
+        </span>
+        <ChevronRight className="w-5 h-5 text-primary-500 shrink-0 rotate-180" />
+      </button>
+
       <Input
         value={query}
         onChange={(e) => setQuery(e.target.value)}

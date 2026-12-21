@@ -132,6 +132,11 @@ describe("Account-scoped user data APIs", () => {
       ["POST", "/api/pomodoro/me/stats/merge"],
       ["GET", "/api/adhkar/progress/2026-01-01"],
       ["PUT", "/api/adhkar/progress/2026-01-01"],
+      ["GET", "/api/tasbeeh/entries"],
+      ["PUT", "/api/tasbeeh/entries/local-1"],
+      ["DELETE", "/api/tasbeeh/entries/local-1"],
+      ["POST", "/api/tasbeeh/entries/local-1/increment"],
+      ["POST", "/api/tasbeeh/entries/local-1/reset"],
       ["GET", "/api/preferences"],
       ["PATCH", "/api/preferences"],
       ["GET", "/api/media/jobs/whatever/status"],
@@ -922,6 +927,93 @@ describe("Account-scoped user data APIs", () => {
     });
     assert.equal(get.status, 200);
     assert.equal((await get.json()).progress.day, "2026-09-16");
+  });
+
+  // ------------------------------------------------------------------
+  // Digital Tasbeeh (user-created entries + idempotent counters)
+  // ------------------------------------------------------------------
+  it("tasbeeh: user-created CRUD, target clamping, idempotent events, isolation", async () => {
+    const a = await newUser("tasbeeh-a");
+    const b = await newUser("tasbeeh-b");
+    const url = (id) => `${server.baseUrl}/api/tasbeeh/entries/${id}`;
+
+    // Empty/whitespace text and bad targets are rejected.
+    assert.equal((await fetch(url("local-1"), json("PUT", a.accessToken, {
+      text: "   ", targetCount: null,
+    }))).status, 400);
+    assert.equal((await fetch(url("local-1"), json("PUT", a.accessToken, {
+      text: "سبحان الله", targetCount: 0,
+    }))).status, 400);
+
+    // Idempotent upsert by (user, clientId).
+    const created = await fetch(url("local-1"), json("PUT", a.accessToken, {
+      text: "سبحان الله", targetCount: 3,
+    }));
+    assert.equal(created.status, 200);
+    assert.equal((await created.json()).entry.count, 0);
+    const again = await fetch(url("local-1"), json("PUT", a.accessToken, {
+      text: "سبحان الله وبحمده", targetCount: 3,
+    }));
+    assert.equal(again.status, 200);
+
+    // Another user cannot see or mutate the first user's entry.
+    const otherList = await fetch(`${server.baseUrl}/api/tasbeeh/entries`, {
+      headers: { Authorization: `Bearer ${b.accessToken}` },
+    });
+    assert.deepEqual((await otherList.json()).entries, []);
+    assert.equal((await fetch(url("local-1"), json("DELETE", b.accessToken))).status, 200);
+    const stillThere = await fetch(`${server.baseUrl}/api/tasbeeh/entries`, {
+      headers: { Authorization: `Bearer ${a.accessToken}` },
+    });
+    assert.equal(
+      (await stillThere.json()).entries.some((e) => e.clientId === "local-1"),
+      true,
+      "deleting another user's id must not remove the real row"
+    );
+
+    // Repeated increment event is counted exactly once; target clamps at 3.
+    for (const id of ["evt-1", "evt-1", "evt-2", "evt-3", "evt-4"]) {
+      const r = await fetch(`${url("local-1")}/increment`, json("POST", a.accessToken, { eventId: id }));
+      assert.equal(r.status, 200);
+    }
+    const listed = await fetch(`${server.baseUrl}/api/tasbeeh/entries`, {
+      headers: { Authorization: `Bearer ${a.accessToken}` },
+    });
+    const entry = (await listed.json()).entries.find((e) => e.clientId === "local-1");
+    assert.equal(entry.count, 3, "duplicate event must not double count and target must clamp");
+    assert.equal(entry.text, "سبحان الله وبحمده");
+
+    // Reset is idempotent too, and its event is distinct from increments.
+    for (const id of ["reset-1", "reset-1"]) {
+      await fetch(`${url("local-1")}/reset`, json("POST", a.accessToken, { eventId: id }));
+    }
+    const afterReset = await fetch(`${server.baseUrl}/api/tasbeeh/entries`, {
+      headers: { Authorization: `Bearer ${a.accessToken}` },
+    });
+    const resetEntry = (await afterReset.json()).entries.find((e) => e.clientId === "local-1");
+    assert.equal(resetEntry.count, 0);
+
+    // Unlimited target has no cap.
+    const unlimited = await fetch(url("local-u"), json("PUT", a.accessToken, {
+      text: "لا إله إلا الله", targetCount: null,
+    }));
+    assert.equal(unlimited.status, 200);
+    await fetch(`${url("local-u")}/increment`, json("POST", a.accessToken, { eventId: "u-1" }));
+    await fetch(`${url("local-u")}/increment`, json("POST", a.accessToken, { eventId: "u-2" }));
+    const afterUnlimited = await fetch(`${server.baseUrl}/api/tasbeeh/entries`, {
+      headers: { Authorization: `Bearer ${a.accessToken}` },
+    });
+    const uEntry = (await afterUnlimited.json()).entries.find((e) => e.clientId === "local-u");
+    assert.equal(uEntry.count, 2);
+
+    // Delete only removes the owner's row.
+    assert.equal((await fetch(url("local-1"), json("DELETE", a.accessToken))).status, 200);
+    const finalList = await fetch(`${server.baseUrl}/api/tasbeeh/entries`, {
+      headers: { Authorization: `Bearer ${a.accessToken}` },
+    });
+    const finalEntries = (await finalList.json()).entries;
+    assert.equal(finalEntries.some((e) => e.clientId === "local-1"), false);
+    assert.equal(finalEntries.some((e) => e.clientId === "local-u"), true);
   });
 
   // ------------------------------------------------------------------

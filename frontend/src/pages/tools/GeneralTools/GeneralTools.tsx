@@ -42,9 +42,11 @@ export default function GeneralToolPage({ toolId }: GeneralToolPageProps) {
   const [portfolioWorkflowEntered, setPortfolioWorkflowEntered] = useState(false);
   const tool = getToolById(toolId);
   const adhkarCategory = useAdhkarStore((s) => s.currentCategory);
-  // Inside an Adhkar category, the page owns its own chrome (hero + back
-  // button) and the general-tools header must disappear entirely.
-  const inAdhkarCategory = toolId === 'adhkar' && adhkarCategory !== null;
+  const tasbeehOpen = useAdhkarStore((s) => s.tasbeehOpen);
+  // Inside an Adhkar category or the Digital Tasbeeh sub-view, the page owns
+  // its own chrome (hero + back button) and the general-tools header hides.
+  const inAdhkarCategory =
+    toolId === 'adhkar' && (adhkarCategory !== null || tasbeehOpen);
 
   let content: React.ReactNode;
 

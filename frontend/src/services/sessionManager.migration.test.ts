@@ -76,6 +76,8 @@ vi.mock('@/services/userDataApi', () => ({
   recordPomodoroSession: vi.fn(),
   mergePomodoroStats: vi.fn(),
   fetchAdhkarProgress: vi.fn(),
+  fetchTasbeehEntries: vi.fn(),
+  saveTasbeehEntry: vi.fn(),
   saveAdhkarProgress: vi.fn(),
   incrementAchievements: vi.fn(),
 }));

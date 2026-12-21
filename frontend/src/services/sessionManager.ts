@@ -28,6 +28,8 @@ import { useNotesStore } from '@/pages/tools/GeneralTools/Notes/useNotesStore';
 import { usePomodoroStore, loadCurrentPomodoroSnapshot, DEFAULT_POMODORO_SETTINGS } from '@/pages/tools/GeneralTools/Pomodoro/usePomodoroStore';
 import type { PomodoroSettings, PomodoroTheme, TimerMode } from '@/pages/tools/GeneralTools/Pomodoro/usePomodoroStore';
 import { useAdhkarStore } from '@/pages/tools/GeneralTools/Adhkar/useAdhkarStore';
+import { useTasbeehStore } from '@/pages/tools/GeneralTools/Adhkar/useTasbeehStore';
+import { listMutations } from '@/services/offlineQueue';
 import { rekeyGuestFilesToAccount, getAllFiles } from '@/services/fileStorage';
 import { syncFileToServer } from '@/services/fileSync';
 import { pushLocalRecordsUp, syncPomodoroSettings } from '@/services/syncService';
@@ -45,7 +47,7 @@ import { rehydrateNotificationStore } from '@/components/Layout/Header/Notificat
 
 const LOGICALS = [
   'tasks', 'exams', 'flashcards', 'notes', 'stats',
-  'pomodoro', 'adhkar', 'medical-flashcards', 'medical-notes',
+  'pomodoro', 'adhkar', 'tasbeeh', 'medical-flashcards', 'medical-notes',
 ] as const;
 
 function todayKey(): string {
@@ -192,6 +194,7 @@ async function hydrateFromServer(): Promise<void> {
     api.fetchUserFiles(),
     fetchOwnAchievements(),
     api.fetchPreferences(),
+    api.fetchTasbeehEntries(),
   ]);
 
   const pick = <T>(r: PromiseSettledResult<T>, fallback: T) =>
@@ -411,6 +414,25 @@ async function hydrateFromServer(): Promise<void> {
     },
     version: 0,
   });
+
+  // --- Digital Tasbeeh: the server is the source of truth, except for entries
+  //     that still have queued local changes (created/updated/counted offline).
+  //     Keeping those locally until their idempotent events flush prevents a
+  //     hydration from rolling back a tap the user already made. ---
+  const tasbeeh = pick(settled[11], null as api.ServerTasbeehEntry[] | null);
+  if (tasbeeh) {
+    const userId = useAuthStore.getState().user?.id;
+    const queued = userId
+      ? await listMutations(`account:${userId}`).catch(() => [])
+      : [];
+    const pendingIds = new Set<string>();
+    for (const record of queued) {
+      if (!record.type.startsWith('tasbeeh.')) continue;
+      const clientId = (record.payload as { clientId?: string } | null)?.clientId;
+      if (clientId) pendingIds.add(clientId);
+    }
+    useTasbeehStore.getState().mergeServer(tasbeeh, pendingIds);
+  }
 }
 
 /**
@@ -675,6 +697,31 @@ export async function migrateGuestToServer(
     });
   }
 
+  // Digital Tasbeeh — user-created entries keep their client-generated id, and
+  // the optional count is max-merged by the server so a guest device's taps
+  // survive the move into the account.
+  if (snap.tasbeeh) {
+    await tryLogical(outcome, 'tasbeeh', async () => {
+      const data = unwrapPersist(snap.tasbeeh as string) as {
+        entries?: Array<{
+          clientId: string;
+          text: string;
+          targetCount: number | null;
+          count: number;
+        }>;
+      };
+      for (const entry of data.entries ?? []) {
+        if (!entry.clientId || !entry.text?.trim()) continue;
+        await api.saveTasbeehEntry({
+          clientId: entry.clientId,
+          text: entry.text.trim(),
+          targetCount: entry.targetCount ?? null,
+          count: entry.count ?? 0,
+        });
+      }
+    });
+  }
+
   // Stat counters consumed elsewhere (stats are hydrated from the server sink,
   // not pushed during migration).
   outcome.logicalOk['stats'] = true;
@@ -698,6 +745,7 @@ function rehydrateAllStores(): void {
   try { useStatsStore.persist.rehydrate(); } catch { /* noop */ }
   try { useNotesStore.persist.rehydrate(); } catch { /* noop */ }
   try { useAdhkarStore.persist.rehydrate(); } catch { /* noop */ }
+  try { useTasbeehStore.persist.rehydrate(); } catch { /* noop */ }
 
   // Hand-rolled stores — load from scoped keys
   try {

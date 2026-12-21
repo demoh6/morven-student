@@ -9,9 +9,12 @@ export type AdhkarCounts = Record<string, number>;
 
 interface AdhkarStore {
   currentCategory: DhikrCategory | null;
+  /** Digital Tasbeeh is a sub-view of the Adhkar tool (never persisted). */
+  tasbeehOpen: boolean;
   counts: AdhkarCounts;
   day: string;
   setCategory: (category: DhikrCategory | null) => void;
+  setTasbeehOpen: (open: boolean) => void;
   increment: (id: string, repeatCount: number) => void;
   reset: (id: string) => void;
   resetCategory: (category: DhikrCategory) => void;
@@ -28,6 +31,7 @@ function todayKey(): string {
 
 const initialState = {
   currentCategory: null as DhikrCategory | null,
+  tasbeehOpen: false,
   counts: {} as AdhkarCounts,
   day: todayKey(),
 };
@@ -37,7 +41,11 @@ export const useAdhkarStore = create<AdhkarStore>()(
     (set, get) => ({
       ...initialState,
 
-      setCategory: (category) => set({ currentCategory: category }),
+      setCategory: (category) =>
+        set({ currentCategory: category, tasbeehOpen: false }),
+
+      setTasbeehOpen: (open) =>
+        set({ tasbeehOpen: open, currentCategory: null }),
 
       increment: (id, repeatCount) => {
         const next = {

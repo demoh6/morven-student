@@ -11,6 +11,14 @@
 import { useAuthStore } from '@/pages/auth/useAuthStore';
 import * as api from '@/services/userDataApi';
 import { writeScoped } from '@/storage/scope';
+import {
+  enqueueMutation,
+  isAuthFailure,
+  isConfirmedRejection,
+  listMutations,
+  registerMutationHandler,
+  removeMutation,
+} from '@/services/offlineQueue';
 
 function isLoggedIn(): boolean {
   return !!useAuthStore.getState().user;
@@ -241,6 +249,155 @@ export function syncAdhkarProgress(
   adhkarTimer = setTimeout(() => {
     api.saveAdhkarProgress(day, counts).catch(() => {});
   }, 800);
+}
+
+// ---------------------------------------------------------------------------
+// Digital Tasbeeh
+//
+// Entries keep a client-generated id for their whole lifetime, so an entry
+// created offline can receive increments before it has ever reached the server.
+// Every change is written to the durable account-scoped queue first; a direct
+// attempt is made for immediacy and the queued copy is removed only after the
+// server confirms. Counter operations carry a unique eventId, so a replay after
+// an uncertain failure can never double-count.
+// ---------------------------------------------------------------------------
+
+const TASBEEH_SAVE = 'tasbeeh.entry.save';
+const TASBEEH_DELETE = 'tasbeeh.entry.delete';
+const TASBEEH_INCREMENT = 'tasbeeh.increment';
+const TASBEEH_RESET = 'tasbeeh.reset';
+
+interface TasbeehEntryPayload {
+  clientId: string;
+  text: string;
+  targetCount: number | null;
+}
+
+interface TasbeehEventPayload {
+  clientId: string;
+  eventId: string;
+}
+
+registerMutationHandler(TASBEEH_SAVE, (p) => {
+  const { clientId, ...body } = p as TasbeehEntryPayload;
+  return api.saveTasbeehEntry({ clientId, ...body });
+});
+registerMutationHandler(TASBEEH_DELETE, (p) =>
+  api.deleteTasbeehEntry((p as { clientId: string }).clientId),
+);
+registerMutationHandler(TASBEEH_INCREMENT, (p) => {
+  const { clientId, eventId } = p as TasbeehEventPayload;
+  return api.sendTasbeehEvent(clientId, eventId, 'increment');
+});
+registerMutationHandler(TASBEEH_RESET, (p) => {
+  const { clientId, eventId } = p as TasbeehEventPayload;
+  return api.sendTasbeehEvent(clientId, eventId, 'reset');
+});
+
+/** Drop a confirmed-invalid queued record; keep auth/network failures. */
+function shouldKeepQueued(err: unknown): boolean {
+  return !isConfirmedRejection(err) || isAuthFailure(err);
+}
+
+/** Remove queued work for an entry that no longer exists locally. */
+async function dropQueuedEntryWork(clientId: string): Promise<void> {
+  const pending = await listMutations().catch(() => []);
+  for (const record of pending) {
+    if (!record.type.startsWith('tasbeeh.')) continue;
+    const payload = record.payload as { clientId?: string };
+    if (payload?.clientId === clientId) {
+      await removeMutation(record.id).catch(() => {});
+    }
+  }
+}
+
+/** Clear an entry's dirty flag once nothing for it is left in the queue. */
+export async function tasbeehEntryIsSynced(clientId: string): Promise<boolean> {
+  const pending = await listMutations().catch(() => []);
+  return !pending.some((record) => {
+    if (!record.type.startsWith('tasbeeh.')) return false;
+    return (record.payload as { clientId?: string })?.clientId === clientId;
+  });
+}
+
+export async function syncTasbeehEntry(
+  clientId: string,
+  text: string,
+  targetCount: number | null,
+): Promise<void> {
+  if (!isLoggedIn()) return;
+  const payload: TasbeehEntryPayload = { clientId, text, targetCount };
+  const record = await enqueueMutation({
+    type: TASBEEH_SAVE,
+    payload,
+    idempotencyKey: `tasbeeh:entry:${clientId}`,
+    replace: true,
+  }).catch(() => null);
+  try {
+    await api.saveTasbeehEntry(payload);
+    // Only drop the queue record if a newer edit did not replace its payload.
+    if (record) {
+      const pending = await listMutations().catch(() => []);
+      const current = pending.find((m) => m.id === record.id);
+      if (current && JSON.stringify(current.payload) === JSON.stringify(payload)) {
+        await removeMutation(record.id).catch(() => {});
+      }
+    }
+  } catch (err) {
+    if (!shouldKeepQueued(err) && record) {
+      await removeMutation(record.id).catch(() => {});
+    }
+  }
+}
+
+export async function syncTasbeehDelete(clientId: string): Promise<void> {
+  if (!isLoggedIn()) return;
+  // A pending save would otherwise recreate the entry just deleted.
+  await dropQueuedEntryWork(clientId);
+  const record = await enqueueMutation({
+    type: TASBEEH_DELETE,
+    payload: { clientId },
+    idempotencyKey: `tasbeeh:delete:${clientId}`,
+  }).catch(() => null);
+  try {
+    await api.deleteTasbeehEntry(clientId);
+    if (record) await removeMutation(record.id).catch(() => {});
+  } catch (err) {
+    if (!shouldKeepQueued(err) && record) {
+      await removeMutation(record.id).catch(() => {});
+    }
+  }
+}
+
+async function syncTasbeehOperation(
+  clientId: string,
+  eventId: string,
+  type: 'increment' | 'reset',
+): Promise<void> {
+  if (!isLoggedIn()) return;
+  const mutationType = type === 'increment' ? TASBEEH_INCREMENT : TASBEEH_RESET;
+  const payload: TasbeehEventPayload = { clientId, eventId };
+  const record = await enqueueMutation({
+    type: mutationType,
+    payload,
+    idempotencyKey: `tasbeeh:${type}:${eventId}`,
+  }).catch(() => null);
+  try {
+    await api.sendTasbeehEvent(clientId, eventId, type);
+    if (record) await removeMutation(record.id).catch(() => {});
+  } catch (err) {
+    if (!shouldKeepQueued(err) && record) {
+      await removeMutation(record.id).catch(() => {});
+    }
+  }
+}
+
+export function syncTasbeehIncrement(clientId: string, eventId: string): Promise<void> {
+  return syncTasbeehOperation(clientId, eventId, 'increment');
+}
+
+export function syncTasbeehReset(clientId: string, eventId: string): Promise<void> {
+  return syncTasbeehOperation(clientId, eventId, 'reset');
 }
 
 // ---------------------------------------------------------------------------
