@@ -139,7 +139,9 @@ export function TasbeehView({ onBack }: { onBack: () => void }) {
         <div
           role="status"
           aria-live="polite"
-          className="flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300"
+          className={`items-center gap-2 text-xs text-amber-700 dark:text-amber-300 ${
+            online ? 'hidden sm:flex' : 'flex'
+          }`}
         >
           {!online ? (
             <WifiOff className="w-4 h-4 shrink-0" />
@@ -218,59 +220,62 @@ export function TasbeehView({ onBack }: { onBack: () => void }) {
                 exit={{ opacity: 0, y: -12 }}
                 transition={{ duration: 0.2 }}
               >
-                <Card padding="lg" className="relative flex flex-col items-center gap-6 pb-16">
+                <Card padding="lg" className="relative pb-16">
                   {/* Target indicator — top-left, subtle, omitted without a target */}
                   {target !== null && (
-                    <span className="absolute top-3 left-4 text-[11px] text-gray-400 dark:text-gray-500 tabular-nums">
+                    <span className="absolute top-3 left-4 text-[11px] text-amber-600 dark:text-amber-400 tabular-nums">
                       الهدف: {target}
                     </span>
                   )}
 
-                  {/* Dhikr text */}
-                  <div className={`text-center max-w-xl px-6 sm:px-10 ${target !== null ? 'pt-4' : ''}`}>
-                    <p
-                      dir="rtl"
-                      className="text-xl sm:text-2xl font-semibold leading-[2] text-gray-800 dark:text-gray-100 whitespace-pre-line"
-                      data-testid="tasbeeh-text"
-                    >
-                      {selected.text}
-                    </p>
-                    {reached && (
-                      <div className="flex items-center justify-center gap-2 mt-2 flex-wrap">
-                        <Badge variant="success" size="sm">
-                          <Check className="w-3 h-3 me-1" />
-                          تم بلوغ الهدف
-                        </Badge>
-                      </div>
-                    )}
-                  </div>
+                  {/* Centered main content — shared horizontal center axis */}
+                  <div className="flex flex-col items-center gap-4 sm:gap-6">
+                    {/* Dhikr text — full width so wrapping never shifts the axis */}
+                    <div className={`w-full text-center ${target !== null ? 'pt-4' : ''}`}>
+                      <p
+                        dir="rtl"
+                        className="text-xl sm:text-2xl font-semibold leading-[1.8] text-gray-800 dark:text-gray-100 break-words"
+                        data-testid="tasbeeh-text"
+                      >
+                        {selected.text}
+                      </p>
+                      {reached && (
+                        <div className="flex items-center justify-center gap-2 mt-2 flex-wrap">
+                          <Badge variant="success" size="sm">
+                            <Check className="w-3 h-3 me-1" />
+                            تم بلوغ الهدف
+                          </Badge>
+                        </div>
+                      )}
+                    </div>
 
-                  {/* Circular counter */}
-                  <button
-                    type="button"
-                    data-testid="tasbeeh-counter"
-                    aria-label={`عدّ الذكر، العدد الحالي ${count}${target !== null ? ` من ${target}` : ''}`}
-                    onClick={() => increment(selected.clientId)}
-                    className={`relative mt-4 sm:mt-6 w-40 h-40 sm:w-44 sm:h-44 rounded-full flex flex-col items-center justify-center select-none touch-manipulation transition-all duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary-500/50 ${
-                      reached
-                        ? 'bg-emerald-100 dark:bg-emerald-900/30 ring-4 ring-emerald-400/60'
-                        : 'bg-primary-50 dark:bg-primary-900/20 ring-4 ring-primary-500/30 hover:ring-primary-500/50'
-                    }`}
-                  >
-                    <span
-                      className={`font-black tabular-nums leading-none ${
-                        count > 99999
-                          ? 'text-2xl sm:text-3xl'
-                          : 'text-3xl sm:text-4xl'
-                      } ${reached ? 'text-emerald-700 dark:text-emerald-300' : 'text-primary-700 dark:text-primary-300'}`}
-                      data-testid="tasbeeh-count"
+                    {/* Circular counter — centered flex item */}
+                    <button
+                      type="button"
+                      data-testid="tasbeeh-counter"
+                      aria-label={`عدّ الذكر، العدد الحالي ${count}${target !== null ? ` من ${target}` : ''}`}
+                      onClick={() => increment(selected.clientId)}
+                      className={`relative w-40 h-40 sm:w-44 sm:h-44 rounded-full flex flex-col items-center justify-center select-none touch-manipulation transition-all duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary-500/50 ${
+                        reached
+                          ? 'bg-emerald-100 dark:bg-emerald-900/30 ring-4 ring-emerald-400/60'
+                          : 'bg-primary-50 dark:bg-primary-900/20 ring-4 ring-primary-500/30 hover:ring-primary-500/50'
+                      }`}
                     >
-                      {count}
-                    </span>
-                    <span className="mt-3 text-xs sm:text-sm text-gray-500 dark:text-gray-400">
-                      اضغط للعدّ
-                    </span>
-                  </button>
+                      <span
+                        className={`font-black tabular-nums leading-none ${
+                          count > 99999
+                            ? 'text-2xl sm:text-3xl'
+                            : 'text-3xl sm:text-4xl'
+                        } ${reached ? 'text-emerald-700 dark:text-emerald-300' : 'text-primary-700 dark:text-primary-300'}`}
+                        data-testid="tasbeeh-count"
+                      >
+                        {count}
+                      </span>
+                      <span className="mt-3 text-xs sm:text-sm text-gray-500 dark:text-gray-400">
+                        اضغط للعدّ
+                      </span>
+                    </button>
+                  </div>
 
                   {/* Per-dhikr actions — absolute bottom-left, icon-only row */}
                   <div className="absolute bottom-4 left-4 flex items-center gap-1.5">

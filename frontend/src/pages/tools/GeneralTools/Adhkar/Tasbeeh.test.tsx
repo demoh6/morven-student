@@ -240,4 +240,39 @@ describe('Tasbeeh sub-view inside AdhkarPage', () => {
     expect(await screen.findByRole('button', { name: /أذكار الصباح والمساء/ })).toBeInTheDocument();
     expect(screen.queryByTestId('tasbeeh-counter')).not.toBeInTheDocument();
   });
+
+  it('centers short and long Dhikr names on the same axis as the counter', async () => {
+    const user = userEvent.setup();
+    render(<AdhkarPage />);
+    await user.click(screen.getByTestId('open-tasbeeh'));
+    await screen.findByText('لم تضف أي ذكر بعد');
+
+    const addEntry = async (phrase: string) => {
+      await user.click(screen.getByRole('button', { name: /إضافة ذكر/ }));
+      const dialog = await screen.findByRole('dialog');
+      await user.type(within(dialog).getByLabelText(/نص الذكر/), phrase);
+      await user.click(within(dialog).getByRole('button', { name: /حفظ/ }));
+    };
+
+    const assertCentered = async (phrase: string) => {
+      await vi.waitFor(() =>
+        expect(screen.getByTestId('tasbeeh-text')).toHaveTextContent(phrase),
+      );
+      const text = screen.getByTestId('tasbeeh-text');
+      const counter = screen.getByTestId('tasbeeh-counter');
+      expect(text.parentElement).toHaveClass('w-full', 'text-center');
+      expect(counter.parentElement).toHaveClass('flex', 'flex-col', 'items-center');
+      // Name container and counter are siblings in the same centered column.
+      expect(counter.parentElement).toBe(text.parentElement?.parentElement);
+      expect(counter.className).not.toMatch(/\b(m[lr]|[ps]e)-/);
+    };
+
+    await addEntry('سبحان الله');
+    await assertCentered('سبحان الله');
+
+    const longPhrase =
+      'سبحان الله وبحمده سبحان الله العظيم أستغفر الله وأتوب إليه ولا حول ولا قوة إلا بالله العلي العظيم';
+    await addEntry(longPhrase);
+    await assertCentered(longPhrase);
+  });
 });
