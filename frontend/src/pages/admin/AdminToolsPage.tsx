@@ -1,8 +1,6 @@
 import { useNavigate } from 'react-router-dom';
-import { BookmarkPlus, Lightbulb, FolderKanban, Shield } from 'lucide-react';
+import { BookmarkPlus, Lightbulb, Shield } from 'lucide-react';
 import { Card } from '@/components/UI';
-import { useAuthStore } from '@/pages/auth/useAuthStore';
-import { isMainAdminRole } from '@/pages/auth/roles';
 
 const tools = [
   {
@@ -19,20 +17,10 @@ const tools = [
     icon: Lightbulb,
     path: '/admin/suggestions',
   },
-  {
-    id: 'portfolio',
-    title: 'إدارة ملفات الـ Portfolio',
-    description: 'إدارة قوالب الملفات الجامعية والجامعات والدفعات والمقررات.',
-    icon: FolderKanban,
-    path: '/admin/portfolio',
-    requireMainAdmin: true,
-  },
 ];
 
 export default function AdminToolsPage() {
   const navigate = useNavigate();
-  const user = useAuthStore((s) => s.user);
-  const isMainAdmin = user ? isMainAdminRole(user.role) : false;
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 py-4" dir="rtl">
@@ -48,7 +36,6 @@ export default function AdminToolsPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {tools.map((t) => {
-          if (t.requireMainAdmin && !isMainAdmin) return null;
           const Icon = t.icon;
           return (
             <Card key={t.id} padding="sm" hoverable onClick={() => navigate(t.path)}>

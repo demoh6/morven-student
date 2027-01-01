@@ -43,7 +43,6 @@ import SuggestionsPage from '@/pages/admin/SuggestionsPage';
 import AdminUsersPage from '@/pages/admin/AdminUsersPage';
 import AdminSuggestionsPage from '@/pages/admin/AdminSuggestionsPage';
 import AdminDhikrSubmissionsPage from '@/pages/admin/AdminDhikrSubmissionsPage';
-import PortfolioAdminPage from '@/pages/tools/GeneralTools/portfolio/admin/PortfolioAdminPage';
 import AdminToolsPage from '@/pages/admin/AdminToolsPage';
 
 
@@ -158,7 +157,6 @@ export default function App() {
           <Route path="/admin/users" element={<AdminRoute requireMainAdmin><AdminUsersPage /></AdminRoute>} />
           <Route path="/admin/suggestions" element={<AdminRoute><AdminSuggestionsPage /></AdminRoute>} />
           <Route path="/admin/adhkar" element={<AdminRoute><AdminDhikrSubmissionsPage /></AdminRoute>} />
-          <Route path="/admin/portfolio" element={<AdminRoute requireMainAdmin><PortfolioAdminPage /></AdminRoute>} />
           <Route path="/admin/tools" element={<AdminRoute><AdminToolsPage /></AdminRoute>} />
         </Route>
       </Routes>

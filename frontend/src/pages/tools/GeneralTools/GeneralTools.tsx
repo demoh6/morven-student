@@ -39,7 +39,6 @@ interface GeneralToolPageProps {
 }
 export default function GeneralToolPage({ toolId }: GeneralToolPageProps) {
   const navigate = useNavigate();
-  const [portfolioWorkflowEntered, setPortfolioWorkflowEntered] = useState(false);
   const tool = getToolById(toolId);
   const adhkarCategory = useAdhkarStore((s) => s.currentCategory);
   const tasbeehOpen = useAdhkarStore((s) => s.tasbeehOpen);
@@ -80,7 +79,7 @@ export default function GeneralToolPage({ toolId }: GeneralToolPageProps) {
       break;
 
     case 'portfolio-builder':
-      content = <PortfolioBuilder entered={portfolioWorkflowEntered} onEnteredChange={setPortfolioWorkflowEntered} />;
+      content = <PortfolioBuilder />;
       break;
 
  
@@ -96,7 +95,7 @@ export default function GeneralToolPage({ toolId }: GeneralToolPageProps) {
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6" dir="rtl">
+    <div className={`${toolId === 'portfolio-builder' ? 'max-w-7xl' : 'max-w-4xl'} mx-auto space-y-6`} dir="rtl">
       {!inAdhkarCategory && (
         <motion.div
           initial={{ opacity: 0, y: -20 }}
@@ -126,7 +125,7 @@ export default function GeneralToolPage({ toolId }: GeneralToolPageProps) {
         </motion.div>
       )}
 
-      {!inAdhkarCategory && tool && tool.id !== 'notes' && !(toolId === 'portfolio-builder' && portfolioWorkflowEntered) && (
+      {!inAdhkarCategory && tool && tool.id !== 'notes' && (
         <ToolHero
           icon={<tool.icon className="w-7 h-7" />}
           title={tool.name}
