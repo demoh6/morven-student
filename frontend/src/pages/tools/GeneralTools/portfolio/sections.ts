@@ -41,8 +41,6 @@ export interface Section {
   marks?: string;
   instructions?: string[];
   layout: SectionLayout;
-  /** Tallest a photo may be in the exported file, in points. */
-  photoHeight: number;
   /** Required number of entries. */
   count: number;
   /** Entry label in the exported file. */
@@ -73,7 +71,7 @@ const reflection = (k: string, label: string, en: string, ideas: [string, string
 });
 
 export const studentSection: Section = {
-  id: 'me', ar: 'بيانات الطالب', layout: 'entries', photoHeight: 0, count: 1,
+  id: 'me', ar: 'بيانات الطالب', layout: 'entries', count: 1,
   fields: [text('name', 'اسم الطالب', 'الاسم كما تريده على الغلاف'), text('group', 'المجموعة'), text('mentor', 'اسم المشرف')],
 };
 
@@ -97,26 +95,26 @@ function buildSections(d: DepartmentSpec): Section[] {
       id: 'lec', ar: 'المحاضرات', part: part1, title: 'Lectures', marks: d.marks.lec,
       note: `كويز أو أسايمنت من ${d.lecturesAr} لكل تخصص، ويمكنك إضافة أكثر.`,
       instructions: [`Students are required to upload ${d.lecturesWord} quizzes or assignments completed during the lectures of each speciality, as evidence of their participation and learning.`],
-      layout: 'entries', photoHeight: 150, count: d.lectures, item: 'Lecture', itemAr: 'المحاضرة', more: true,
+      layout: 'entries', count: d.lectures, item: 'Lecture', itemAr: 'المحاضرة', more: true,
       fields: [text('title', 'عنوان المحاضرة'), date('date', 'تاريخ الحضور'), area('desc', 'وصف مختصر لمحتوى المحاضرة', undefined, 'Brief description of the lecture content'), photos('img', 'صورة الكويز أو الأسايمنت')],
     },
     {
       id: 'clin', ar: 'Clinical Sessions', part: part1, title: 'Clinical Evaluation Checklists', marks: d.marks.clin,
       note: 'ارفع صورة قائمة التقييم بعد توقيع المشرف.',
       instructions: [`Students are required to select ${d.clinical} clinical sessions involving real patients and upload a clear photo of the completed Clinical Evaluation Checklist for each session. Each checklist must be completed and signed by the clinical supervisor and include the date of evaluation.`],
-      layout: 'entries', photoHeight: 205, count: d.clinical, item: 'Clinical session', itemAr: 'الجلسة',
+      layout: 'entries', count: d.clinical, item: 'Clinical session', itemAr: 'الجلسة',
       fields: [text('title', 'عنوان الجلسة'), date('date', 'تاريخ التقييم'), photos('img', 'صورة قائمة التقييم الموقّعة')],
     },
     {
       id: 'flip', ar: 'Flipped Classroom', part: part1, title: 'Flipped Classroom', marks: d.marks.flip,
       instructions: ['Students must provide documented evidence of attendance and active participation in the Flipped Classroom session, including submission of the completed flipped classroom checklist.'],
-      layout: 'entries', photoHeight: 205, count: d.flipped, item: 'Flipped session', itemAr: 'الجلسة',
+      layout: 'entries', count: d.flipped, item: 'Flipped session', itemAr: 'الجلسة',
       fields: [text('title', 'عنوان الجلسة'), photos('chk', 'صورة قائمة التقييم', 'Flipped classroom checklist'), photos('img', 'صور من الجلسة', 'Photos')],
     },
     {
       id: 'tbl', ar: 'Team-Based Learning (TBL)', part: part1, title: 'Team-Based Learning (TBL): Team Application', marks: d.marks.tbl,
       instructions: ['Students should submit documented evidence of their participation in the Team-Based Learning (TBL) – Team Application component. This should include the completed case sheet discussed during the session, signed by the responsible faculty member, with the awarded grade clearly indicated.'],
-      layout: 'entries', photoHeight: 205, count: d.tbl, item: 'TBL', itemAr: 'الجلسة',
+      layout: 'entries', count: d.tbl, item: 'TBL', itemAr: 'الجلسة',
       fields: [text('title', 'العنوان'), photos('img', 'صورة ورقة الحالة الموقّعة وعليها الدرجة'), text('irat', 'درجة الاختبار الفردي', undefined, 'IRAT score')],
     },
     {
@@ -126,7 +124,7 @@ function buildSections(d: DepartmentSpec): Section[] {
         `Select ONE clinical case from any ${d.caseExamples}, based on a case available at the hospital, and prepare a complete case sheet using the patient’s medical record.`,
         'Ensure patient confidentiality by omitting all personally identifiable information.',
       ],
-      layout: 'entries', photoHeight: 290, count: 1,
+      layout: 'entries', count: 1,
       fields: [text('title', 'عنوان الحالة'), photos('img', 'صور الكيس شيت')],
     },
   ];
@@ -134,7 +132,7 @@ function buildSections(d: DepartmentSpec): Section[] {
     sections.push({
       id: 'q', ar: 'الأسئلة المقالية', part: part2, title: 'Modified Essay Questions', marks: '3 marks',
       instructions: ['Students are required to answer the Modified Essay Questions uploaded by the Paediatrics staff member and document their answers in the portfolio.'],
-      layout: 'entries', photoHeight: 205, count: 1, item: 'Question', itemAr: 'السؤال', more: true,
+      layout: 'entries', count: 1, item: 'Question', itemAr: 'السؤال', more: true,
       fields: [area('q', 'نص السؤال', undefined, 'Question'), area('a', 'الإجابة', undefined, 'Answer'), photos('img', 'صورة الإجابة (اختياري)')],
     });
   }
@@ -142,32 +140,32 @@ function buildSections(d: DepartmentSpec): Section[] {
     {
       id: 'cert', ar: 'Incisional Academy', part: part2, title: 'Incisional Academy', marks: '1 mark',
       instructions: ['Insert 2 certificates of completed courses.'],
-      layout: 'photos', photoHeight: 205, count: 2, itemAr: 'الشهادة',
+      layout: 'photos', count: 2, itemAr: 'الشهادة',
       fields: [photos('img', '')],
     },
     {
       id: 'sdl', ar: 'Self-directed Learning', part: { title: '3- Self-directed Learning', marks: '1 mark' },
       note: '4 مواضيع لكل تخصص. لكل موضوع خريطة ذهنية أو بطاقة مراجعة، واحدة منهما تكفي.',
       instructions: ['Choose 4 topics for each speciality and design a mind map or flashcard for each.'],
-      layout: 'grid', photoHeight: 205, count: 4, itemAr: 'الموضوع', more: true,
+      layout: 'grid', count: 4, itemAr: 'الموضوع', more: true,
       fields: [text('title', 'اسم الموضوع (اختياري)'), photos('img', '')],
     },
     {
       id: 'log', ar: 'اللوج بوك', title: 'Logbook', marks: '1 mark',
       note: 'ارفع صفحات اللوج بوك بعد توقيعها.',
       instructions: ['Students are required to upload a clear photo/scan of the signed Logbook page of the different clinical sessions. The Logbook page must be completed and signed by the supervising staff member.'],
-      layout: 'photos', photoHeight: 330, count: 1,
+      layout: 'photos', count: 1,
       fields: [photos('img', '')],
     },
     {
       id: 'form', ar: 'Formative Assessment', part: { title: '4- Formative Assessment', marks: d.marks.form },
-      layout: 'assessment', photoHeight: 280, count: 3, itemAr: 'التقييم',
+      layout: 'assessment', count: 3, itemAr: 'التقييم',
       fields: [text('week', 'الأسبوع'), text('topics', 'المواضيع'), text('score', 'الدرجة', 'مثال: 7/8'), text('notes', 'ملاحظات'), photos('img', 'لقطة شاشة للدرجة')],
     },
     {
       id: 'ref', ar: 'Self-Reflection', part: { title: '5- Self-Reflections', marks: '1 mark' },
       note: 'اضغط على إجابة جاهزة لتُكتب بالإنجليزية في الملف، ثم عدّلها أو اكتب إجابتك بدلاً منها.',
-      layout: 'questions', photoHeight: 0, count: 1,
+      layout: 'questions', count: 1,
       fields: [
         reflection('a', 'ما الذي سار بشكل جيد في هذا الموديول؟', '1- What has gone well in this module?', [
           ['تحسّن أخذ التاريخ المرضي والفحص', 'My history taking and clinical examination skills improved through regular practice.'],

@@ -62,10 +62,24 @@ export function contain(size: { width: number; height: number }, maxW: number, m
   return { w: size.width * k, h: size.height * k };
 }
 
-/** Splits photos into rows; a short last row is centred by the writers. */
-export function photoRows(photos: Photo[], columns: number): Photo[][] {
+/** Tallest a photo may be, in points: about half of the page. */
+export const PHOTO_HEIGHT = 330;
+
+/** Keeps photos large: a wide one takes the full width, and upright ones sit in pairs. */
+export function photoRows(photos: Photo[], sizes: ImageSizes): Photo[][] {
   const rows: Photo[][] = [];
-  for (let i = 0; i < photos.length; i += columns) rows.push(photos.slice(i, i + columns));
+  let open: Photo[] | null = null;
+  for (const p of photos) {
+    const size = sizes.get(p.src);
+    if (!size) continue;
+    if (size.width > size.height * 1.1) {
+      rows.push([p]);
+      open = null;
+    } else if (open) {
+      open.push(p);
+      open = null;
+    } else rows.push(open = [p]);
+  }
   return rows;
 }
 
@@ -205,45 +219,41 @@ export function layoutDocument(blocks: Block[], m: Measurer, images: ImageSizes,
     const tail = atoms[atoms.length - 1]?.gap ? atoms[atoms.length - 1].h : 0;
     const total = heightOf(lead) + heightOf(atoms) - tail;
     // Keep a card whole when it fits on one page, unless that would leave most of this page blank.
-    if (together && total <= HEIGHT && y + total > BOTTOM && y - TOP > HEIGHT * 0.4) breakPage();
+    if (together && total <= HEIGHT && y + total > BOTTOM && y - TOP > HEIGHT * 0.25) breakPage();
     place([...lead, ...atoms]);
   };
 
   /** Shrinks photos a little when that lets the whole block finish on the current page. */
-  const placeWithPhotos = (b: Block, height: number, build: (h: number) => Atom[]) => {
+  const placeWithPhotos = (b: Block, build: (h: number) => Atom[]) => {
     const lead = heightOf(pending);
     // The space after the block may be cut off at the page end.
     const fits = (atoms: Atom[]) => y + lead + heightOf(atoms.filter((a, i) => !(a.gap && i === atoms.length - 1))) <= BOTTOM;
-    let atoms = build(height);
-    for (let k = 0.95; k > 0.65 && !fits(atoms); k -= 0.05) {
-      const smaller = build(height * k);
+    let atoms = build(PHOTO_HEIGHT);
+    for (let k = 0.95; k > 0.77 && !fits(atoms); k -= 0.05) {
+      const smaller = build(PHOTO_HEIGHT * k);
       if (fits(smaller)) {
         atoms = smaller;
-        fitted.set(b, height * k);
+        fitted.set(b, PHOTO_HEIGHT * k);
       }
     }
     placeWithHeading(atoms, true);
   };
 
   // ── photos ────────────────────────────────────────────────────────────
-  const photoAtoms = (photos: Photo[], columns: number, maxH: number, boxed: boolean): Atom[] => {
+  const photoAtoms = (photos: Photo[], maxH: number, boxed: boolean): Atom[] => {
     const inset = boxed ? 12 : 0;
     const gutter = 12;
-    const usable = photos.filter((p) => images.has(p.src));
-    const perRow = Math.min(columns, Math.max(1, usable.length));
-    const colW = (WIDTH - inset * 2 - gutter * (perRow - 1)) / perRow;
-    return photoRows(usable, perRow).flatMap((row): Atom[] => {
+    return photoRows(photos, images).map((row): Atom => {
+      const colW = (WIDTH - inset * 2 - gutter * (row.length - 1)) / row.length;
       const sizes = row.map((p) => contain(images.get(p.src)!, colW - 8, maxH));
       const rowH = Math.max(...sizes.map((s) => s.h));
       const captions = row.map((p) => (p.caption ? wrap([{ text: p.caption, font: 'I', color: MUTED }], colW, 9.5) : []));
       const captionH = Math.max(...captions.map((c) => c.length)) * 12.5;
-      const rowW = row.length * colW + (row.length - 1) * gutter;
-      const startX = MARGIN_X + (WIDTH - rowW) / 2;
-      return [{
+      return {
         h: rowH + (captionH ? captionH + 4 : 0) + 12,
         boxed,
         draw: (top) => row.flatMap((p, i) => {
-          const cellX = startX + i * (colW + gutter);
+          const cellX = MARGIN_X + inset + i * (colW + gutter);
           const x = cellX + (colW - sizes[i].w) / 2;
           const iy = top + 4 + (rowH - sizes[i].h) / 2;
           return [
@@ -252,7 +262,7 @@ export function layoutDocument(blocks: Block[], m: Measurer, images: ImageSizes,
             ...captions[i].flatMap((l, n) => drawLine(l, cellX, colW, top + 7 + rowH + n * 12.5, 12.5, 'center')),
           ];
         }),
-      }];
+      };
     });
   };
 
@@ -284,7 +294,7 @@ export function layoutDocument(blocks: Block[], m: Measurer, images: ImageSizes,
       }
       atoms.push(space(5, true));
     }
-    atoms.push(...photoAtoms(b.photos, 2, photoHeight, true));
+    atoms.push(...photoAtoms(b.photos, photoHeight, true));
     atoms[atoms.length - 1] = { ...atoms[atoms.length - 1], keep: true };
     atoms.push(closeBox(), space(10));
     return atoms;
@@ -377,8 +387,8 @@ export function layoutDocument(blocks: Block[], m: Measurer, images: ImageSizes,
           return [...atoms, space(5)];
         }), space(4)], false);
         break;
-      case 'entry': placeWithPhotos(b, b.photoHeight, (h) => entryAtoms(b, h)); break;
-      case 'photos': placeWithPhotos(b, b.photoHeight, (h) => [...photoAtoms(b.photos, b.columns, h, false), space(8)]); break;
+      case 'entry': placeWithPhotos(b, (h) => entryAtoms(b, h)); break;
+      case 'photos': placeWithPhotos(b, (h) => [...photoAtoms(b.photos, h, false), space(8)]); break;
       case 'table': placeWithHeading(tableAtoms(b), true); break;
       case 'answer': {
         const x = MARGIN_X + 12;

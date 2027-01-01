@@ -115,6 +115,16 @@ describe('page layout', () => {
     }
   });
 
+  it('keeps a lecture and its large photo on one page', () => {
+    for (const size of [{ width: 900, height: 1200 }, { width: 1600, height: 900 }]) {
+      const data: PortfolioData = { lec: [{ title: 'UTI', desc: 'Short description.', img: [PNG] }] };
+      const pages = layoutDocument(buildDocument(ped, data, { hideEmpty: true }), m, new Map([[PNG, size]]), '#1F3F77', 'cover');
+      const page = pages.find((p) => p.ops.some((o) => o.k === 'text' && o.text.includes('UTI')))!;
+      const photo = page.ops.find((o) => o.k === 'image' && o.src === PNG);
+      expect(photo?.k === 'image' && photo.h).toBeGreaterThan(240);
+    }
+  });
+
   it('aligns Arabic text right and wraps unbroken words', () => {
     const pages = layoutDocument(buildDocument(med, { ref: [{ a: 'تعلمت الكثير', b: 'x'.repeat(400) }] }, { hideEmpty: true }), m, sizes, '#1F3F77', 'cover');
     const ops = pages.flatMap((p) => p.ops).flatMap((o) => (o.k === 'text' ? [o] : []));
@@ -124,8 +134,10 @@ describe('page layout', () => {
     expect(ops.filter((o) => /^x+$/.test(o.text)).length).toBeGreaterThan(1);
   });
 
-  it('puts photos in rows with a shorter last row', () => {
-    expect(photoRows([1, 2, 3].map((n) => ({ src: String(n) })), 2).map((r) => r.length)).toEqual([2, 1]);
+  it('pairs upright photos, gives wide ones a full row and leaves out unreadable ones', () => {
+    const tall = { width: 900, height: 1200 };
+    const all = new Map([['a', tall], ['b', tall], ['c', { width: 1600, height: 900 }], ['d', tall]]);
+    expect(photoRows(['a', 'b', 'c', 'x', 'd'].map((src) => ({ src })), all).map((r) => r.map((p) => p.src))).toEqual([['a', 'b'], ['c'], ['d']]);
   });
 });
 

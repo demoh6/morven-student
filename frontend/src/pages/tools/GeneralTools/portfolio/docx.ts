@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import type { Block, Photo } from './document';
 import { cleanText, isRtl } from './document';
-import { BORDER, INK, MARGIN_X, MUTED, PAGE_H, PAGE_W, RED, TOP, contain, photoRows, tint, type ImageSizes, type PhotoHeights } from './layout';
+import { BORDER, INK, MARGIN_X, MUTED, PAGE_H, PAGE_W, RED, TOP, contain, PHOTO_HEIGHT, photoRows, tint, type ImageSizes, type PhotoHeights } from './layout';
 import { dataUrlBytes } from './images';
 import type { Artwork } from './render';
 
@@ -57,7 +57,7 @@ const graphic = (rid: string, id: number, w: number, h: number, outline: boolean
 
 export async function writeDocx(blocks: Block[], sizes: ImageSizes, art: Artwork, accent: string, title: string, fitted: PhotoHeights = new Map()): Promise<Uint8Array> {
   // Word's own line heights differ slightly, so fitted photos get a little slack.
-  const photoHeight = (b: Extract<Block, { t: 'entry' | 'photos' }>) => (fitted.has(b) ? fitted.get(b)! * 0.95 : b.photoHeight);
+  const photoHeight = (b: Block) => (fitted.has(b) ? fitted.get(b)! * 0.95 : PHOTO_HEIGHT);
   const zip = new JSZip();
   const rels: string[] = [];
   const media = new Map<string, string>();
@@ -82,25 +82,19 @@ export async function writeDocx(blocks: Block[], sizes: ImageSizes, art: Artwork
 
   const col = WIDTH / GRID;
   const grid = Array<number>(GRID).fill(col);
-  const photoTableRows = (photos: Photo[], columns: number, maxH: number, keepLast: boolean): string => {
-    const usable = photos.filter((p) => sizes.has(p.src));
-    const perRow = Math.min(columns, Math.max(1, usable.length));
-    const rows = photoRows(usable, perRow);
-    return rows.map((r, ri) => {
-      // A short last row shares the full width, so its photos stay centred.
+  const photoTableRows = (photos: Photo[], maxH: number): string =>
+    photoRows(photos, sizes).map((r) => {
       const span = GRID / r.length;
       const width = col * span;
-      const keep = keepLast || ri < rows.length - 1;
       return row(r.map((p) => {
-        const s = contain(sizes.get(p.src)!, WIDTH / perRow - 24, maxH);
+        const s = contain(sizes.get(p.src)!, width - 24, maxH);
         return cell(
-          para(picture(p.src, s.w, s.h), { align: 'center', keep: keep || !!p.caption })
-          + (p.caption ? para(run(p.caption, { i: true, size: 9.5, color: MUTED }), { align: 'center', before: 2, keep }) : ''),
+          para(picture(p.src, s.w, s.h), { align: 'center', keep: !!p.caption })
+          + (p.caption ? para(run(p.caption, { i: true, size: 9.5, color: MUTED }), { align: 'center', before: 2 }) : ''),
           { span, width, margins: [6, 5] },
         );
       }).join(''));
     }).join('');
-  };
 
   const body: string[] = [];
   let breakBefore = false;
@@ -158,12 +152,12 @@ export async function writeDocx(blocks: Block[], sizes: ImageSizes, art: Artwork
         ));
         const rows = head
           + (fieldXml ? row(cell(fieldXml, { span: GRID, width: WIDTH, margins: [11, 5] }), true) : '')
-          + photoTableRows(b.photos, 2, photoHeight(b), false);
+          + photoTableRows(b.photos, photoHeight(b));
         body.push(table(rows, grid, BORDER), gap(10));
         break;
       }
       case 'photos': {
-        const rows = photoTableRows(b.photos, b.columns, photoHeight(b), false);
+        const rows = photoTableRows(b.photos, photoHeight(b));
         if (rows) body.push(table(rows, grid, null), gap(8));
         break;
       }

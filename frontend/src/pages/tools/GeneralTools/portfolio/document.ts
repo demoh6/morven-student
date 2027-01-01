@@ -15,8 +15,8 @@ export type Block =
   | { t: 'heading'; level: 1 | 2; text: string; marks?: string }
   | { t: 'paragraph'; text: string }
   | { t: 'numbered'; items: string[] }
-  | { t: 'entry'; title: string; meta?: string; fields: LabelledText[]; photos: Photo[]; photoHeight: number }
-  | { t: 'photos'; photos: Photo[]; columns: number; photoHeight: number }
+  | { t: 'entry'; title: string; meta?: string; fields: LabelledText[]; photos: Photo[] }
+  | { t: 'photos'; photos: Photo[] }
   | { t: 'table'; head: string[]; rows: string[][]; widths: number[]; boldLastRow?: boolean }
   | { t: 'answer'; question: string; marks: string; answer: string }
   | { t: 'empty'; text: string }
@@ -57,7 +57,6 @@ function entryBlock(s: Section, e: Entry, n: number): Block {
       .filter((f) => f.type !== 'img' && !['title', 'date'].includes(f.k) && textOf(e, f.k))
       .map((f) => ({ label: f.en, text: textOf(e, f.k), inline: f.type === 'text' })),
     photos: imageFields.flatMap((f) => imagesOf(e, f.k).map((src) => ({ src, caption: imageFields.length > 1 ? f.en : undefined }))),
-    photoHeight: s.photoHeight,
   };
 }
 
@@ -66,13 +65,13 @@ function sectionBody(s: Section, entries: Entry[]): Block[] {
     case 'entries':
       return entries.map((e, i) => entryBlock(s, e, i + 1));
     case 'photos':
-      return [{ t: 'photos', photos: entries.flatMap((e) => imagesOf(e, 'img').map((src) => ({ src }))), columns: 2, photoHeight: s.photoHeight }];
+      return [{ t: 'photos', photos: entries.flatMap((e) => imagesOf(e, 'img').map((src) => ({ src }))) }];
     case 'grid': {
       const photos = entries.flatMap((e) => imagesOf(e, 'img').map((src) => ({ src, caption: textOf(e, 'title') || undefined })));
       const named = entries.filter((e) => !imagesOf(e, 'img').length).map((e) => textOf(e, 'title'));
       return [
         ...(named.length ? [{ t: 'numbered', items: named } as Block] : []),
-        ...(photos.length ? [{ t: 'photos', photos, columns: 2, photoHeight: s.photoHeight } as Block] : []),
+        ...(photos.length ? [{ t: 'photos', photos } as Block] : []),
       ];
     }
     case 'assessment': {
@@ -84,7 +83,7 @@ function sectionBody(s: Section, entries: Entry[]): Block[] {
         ...(hasText
           ? [{ t: 'table', head: ['Serial', 'Week', 'Topics', 'Score', 'Notes'], rows: [...rows, ['Total', '', '', totalScore(entries.map((e) => textOf(e, 'score')).filter(Boolean)), '']], widths: [0.11, 0.13, 0.4, 0.13, 0.23], boldLastRow: true } as Block]
           : []),
-        ...(photos.length ? [{ t: 'photos', photos, columns: 3, photoHeight: s.photoHeight } as Block] : []),
+        ...(photos.length ? [{ t: 'photos', photos } as Block] : []),
       ];
     }
     case 'questions':
